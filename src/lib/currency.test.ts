@@ -33,7 +33,7 @@ describe("formatCurrency", () => {
   });
 
   it("renders a well-formed but unknown ISO code without throwing", () => {
-    // Intl is lenient here â€” it uses the code as the symbol.
+    // Intl is lenient here — it uses the code as the symbol.
     const out = formatCurrency(1234, "ZZZ");
     expect(out).toContain("ZZZ");
     expect(out).toContain(integer);
@@ -61,8 +61,8 @@ describe("formatCurrencyShort", () => {
   });
 
   it("uses the matching symbol for non-USD currencies", () => {
-    expect(formatCurrencyShort(1_000, "EUR")).toBe("â‚¬1.0k");
-    expect(formatCurrencyShort(1_000, "INR")).toBe("â‚¹1.0k");
+    expect(formatCurrencyShort(1_000, "EUR")).toBe("€1.0k");
+    expect(formatCurrencyShort(1_000, "INR")).toBe("₹1.0k");
   });
 
   it("falls back to the code prefix for unknown currencies (no throw)", () => {
