@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { verifiedEvolutionWebhooks } from '@/lib/whatsapp/evolution-webhook-source';
 
 const metaPost = vi.fn<(req: Request) => Promise<Response>>();
 vi.mock('@/app/api/whatsapp/webhook/route', () => ({
@@ -92,6 +93,10 @@ describe('POST /api/evolution/webhook/[instance]', () => {
     ]);
     expect(metaPost).toHaveBeenCalledTimes(1);
     const forwarded = metaPost.mock.calls[0][0];
+    expect(verifiedEvolutionWebhooks.get(forwarded)).toEqual({
+      accountId: 'acct-1',
+      phoneNumberId: 'evo:wacrm-abc',
+    });
     const raw = await forwarded.text();
     const expected =
       'sha256=' +

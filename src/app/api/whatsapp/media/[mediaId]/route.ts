@@ -1,10 +1,14 @@
 import { NextResponse } from 'next/server'
 import { getSessionUser, resolveProfileAccountId } from '@/lib/auth/session-user'
-import { getMediaUrl, downloadMedia } from '@/lib/whatsapp/meta-api'
+import { getMediaUrl, openMediaStream } from '@/lib/whatsapp/meta-api'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { getT } from '@/lib/i18n/translate'
 import { mediaProxyHeaders } from '@/lib/media/proxy-response-headers'
+import { isMetaMediaId } from '@/lib/whatsapp/meta-media-url'
+// AG LABS: the proxy also serves media from the account's QR instance.
+import { evolutionInstanceFromPhoneNumberId, whatsappProviderOf } from '@/lib/whatsapp/evolution/provider'
+import { parseEvolutionMediaId } from '@/lib/whatsapp/evolution/webhook'
 
 const t = getT('Api')
 
@@ -15,7 +19,8 @@ export async function GET(
   try {
     const { mediaId } = await params
 
-    if (!mediaId) {
+    const evolutionMedia = parseEvolutionMediaId(mediaId)
+    if (!evolutionMedia && !isMetaMediaId(mediaId)) {
       return NextResponse.json(
         { error: t('media.idRequired') },
         { status: 400 }
@@ -52,21 +57,29 @@ export async function GET(
       )
     }
 
+    // AG LABS: only use the config credential with its own provider/instance.
+    if (
+      evolutionMedia
+        ? evolutionMedia.instance !== evolutionInstanceFromPhoneNumberId(config.phone_number_id)
+        : whatsappProviderOf(config) !== 'meta'
+    ) {
+      return NextResponse.json({ error: t('media.idRequired') }, { status: 400 })
+    }
+
     const accessToken = decrypt(config.access_token)
 
-    // Get the download URL from Meta
+    // Get the provider's download URL.
     const mediaInfo = await getMediaUrl({ mediaId, accessToken })
 
-    // Download the binary data
-    const { buffer, contentType } = await downloadMedia({
+    const { stream, contentType, contentLength } = await openMediaStream({
       downloadUrl: mediaInfo.url,
       accessToken,
     })
 
-    return new Response(new Uint8Array(buffer), {
-      status: 200,
-      headers: mediaProxyHeaders(mediaId, contentType || mediaInfo.mimeType),
-    })
+    const headers = new Headers(mediaProxyHeaders(mediaId, contentType || mediaInfo.mimeType))
+    if (contentLength !== null) headers.set('Content-Length', String(contentLength))
+
+    return new Response(stream, { status: 200, headers })
   } catch (error) {
     console.error('Error in WhatsApp media GET:', error)
     return NextResponse.json(
