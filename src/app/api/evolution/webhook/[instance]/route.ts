@@ -13,6 +13,10 @@ import { POST as metaWebhookPost } from '@/app/api/whatsapp/webhook/route';
 import { decrypt } from '@/lib/whatsapp/encryption';
 import { readCappedBody } from '@/lib/whatsapp/webhook-body';
 import { parseAppSecrets } from '@/lib/whatsapp/webhook-signature';
+import {
+  verifiedEvolutionWebhooks,
+  type EvolutionWebhookScope,
+} from '@/lib/whatsapp/evolution-webhook-source';
 import { EVOLUTION_WEBHOOK_SECRET_HEADER } from '@/lib/whatsapp/evolution/client';
 import { applyEvolutionConnectionState } from '@/lib/whatsapp/evolution/connection';
 import {
@@ -54,23 +58,23 @@ function secretsMatch(given: string | null, expected: string): boolean {
 /** Re-sign a converted body and run it through the Meta webhook handler. */
 async function forwardToMetaHandler(
   body: MetaWebhookBody,
-  appSecret: string
+  appSecret: string,
+  scope: EvolutionWebhookScope
 ): Promise<number> {
   const raw = JSON.stringify(body);
   const signature =
     'sha256=' +
     crypto.createHmac('sha256', appSecret).update(raw).digest('hex');
-  const res = await metaWebhookPost(
-    new Request('http://internal/api/whatsapp/webhook', {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-hub-signature-256': signature,
-      },
-      body: raw,
-    })
-  );
-  return res.status;
+  const request = new Request('http://internal/api/whatsapp/webhook', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-hub-signature-256': signature,
+    },
+    body: raw,
+  });
+  verifiedEvolutionWebhooks.set(request, scope);
+  return (await metaWebhookPost(request)).status;
 }
 
 export async function POST(
@@ -170,7 +174,10 @@ export async function POST(
   }
 
   for (const body of bodies) {
-    const status = await forwardToMetaHandler(body, appSecret);
+    const status = await forwardToMetaHandler(body, appSecret, {
+      accountId: config.account_id,
+      phoneNumberId,
+    });
     if (status >= 400) {
       console.error('[evolution-webhook] handler rejected event:', status);
       return NextResponse.json({ error: 'Processing failed' }, { status: 500 });

@@ -9,6 +9,7 @@ import { normalizePhone } from '@/lib/whatsapp/phone-utils'
 import {
   hasUsableIdentity,
   identityDisplayName,
+  isPlaceholderContactName,
   resolveInboundIdentity,
   type WaContactPayload,
   type WaIdentity,
@@ -20,7 +21,15 @@ import { captureReferralSource } from '@/lib/contacts/referral-source'
 import {
   verifyMetaWebhookSignature,
   verifyTokenMatches,
+  type WebhookSigner,
 } from '@/lib/whatsapp/webhook-signature'
+import { isSignedByAccountApp, type AppBindingConfig } from '@/lib/whatsapp/app-binding'
+// AG LABS: distinguish the authenticated QR bridge from deliveries by a Meta app.
+import { whatsappProviderOf } from '@/lib/whatsapp/evolution/provider'
+import {
+  verifiedEvolutionWebhooks,
+  type EvolutionWebhookScope,
+} from '@/lib/whatsapp/evolution-webhook-source'
 import { readCappedBody } from '@/lib/whatsapp/webhook-body'
 import { resumeAwaitingReply, runAutomationsForTrigger } from '@/lib/automations/engine'
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
@@ -256,7 +265,8 @@ export async function POST(request: Request) {
   }
   const signature = request.headers.get('x-hub-signature-256')
 
-  if (!verifyMetaWebhookSignature(rawBody, signature)) {
+  const signer = verifyMetaWebhookSignature(rawBody, signature)
+  if (!signer) {
     // 401 (not 200) — we want Meta's delivery dashboard to show failures
     // loudly if a misconfiguration causes signatures to stop matching,
     // rather than silently eating events.
@@ -285,9 +295,10 @@ export async function POST(request: Request) {
   // (see issue #301). `after()` hands the callback to the runtime, which
   // keeps the function alive until it resolves (within the route's
   // maxDuration).
+  const origin = { signer, evolution: verifiedEvolutionWebhooks.get(request) }
   after(async () => {
     try {
-      await processWebhook(body)
+      await processWebhook(body, origin)
     } catch (error) {
       console.error('Error processing webhook:', error)
     }
@@ -296,13 +307,31 @@ export async function POST(request: Request) {
   return NextResponse.json({ status: 'received' }, { status: 200 })
 }
 
+type WebhookOrigin = { signer: WebhookSigner; evolution?: EvolutionWebhookScope }
+
+// AG LABS: Evolution has no Meta token to bind, and the bridge already
+// verified the instance secret. Its scope is limited to that one config.
+function isSignedForConfig(
+  config: AppBindingConfig & { phone_number_id: string; provider?: string | null },
+  origin: WebhookOrigin
+) {
+  if (origin.evolution) {
+    return config.provider === 'evolution' &&
+      origin.evolution.phoneNumberId === config.phone_number_id &&
+      origin.evolution.accountId === config.account_id
+  }
+  if (whatsappProviderOf(config) === 'evolution') return false
+  return isSignedByAccountApp(supabaseAdmin(), config, origin.signer)
+}
+
 async function resolveAccountForPhoneNumber(
-  phoneNumberId: string | undefined
+  phoneNumberId: string | undefined,
+  origin: WebhookOrigin
 ): Promise<string | null> {
   if (!phoneNumberId) return null
   const { data, error } = await supabaseAdmin()
     .from('whatsapp_config')
-    .select('account_id')
+    .select('*')
     .eq('phone_number_id', phoneNumberId)
 
   if (error) {
@@ -311,11 +340,13 @@ async function resolveAccountForPhoneNumber(
   }
   if (!data || data.length !== 1) {
     console.error(
-      `Status update for phone_number_id ${phoneNumberId} matched ${data?.length ?? 0} configs; message statuses skipped`
+      `Status update for phone_number_id ${phoneNumberId} matched ${data?.length ?? 0} configs; statuses skipped`
     )
     return null
   }
-  return data[0].account_id
+  const config = data[0]
+  if (!(await isSignedForConfig(config, origin))) return null
+  return config.account_id
 }
 
 function metaTimestampToIso(timestamp: string): string | null {
@@ -323,7 +354,10 @@ function metaTimestampToIso(timestamp: string): string | null {
   return Number.isFinite(seconds) ? new Date(seconds * 1000).toISOString() : null
 }
 
-async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
+async function processWebhook(
+  body: { entry?: WhatsAppWebhookEntry[] },
+  origin: WebhookOrigin
+) {
   if (!body.entry) return
 
   for (const entry of body.entry) {
@@ -333,15 +367,14 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
       // have a different value shape — route them through the
       // dedicated handler. Skip the messaging branches below so we
       // don't try to read message-shaped fields off a template event.
-      // `entry.id` is the WABA id for template events — the handler
-      // needs it to resolve the owning account when the template has
-      // no local row yet (#534).
       if (isTemplateWebhookField(change.field)) {
+        if (origin.evolution) continue
         await handleTemplateWebhookChange(
           {
             field: change.field,
             value: change.value as unknown,
             wabaId: entry.id,
+            signer: origin.signer,
           },
           supabaseAdmin(),
         )
@@ -353,7 +386,8 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
       // Handle status updates
       if (value.statuses) {
         const statusAccountId = await resolveAccountForPhoneNumber(
-          value.metadata?.phone_number_id
+          value.metadata?.phone_number_id,
+          origin
         )
         for (const status of value.statuses) {
           await handleStatusUpdate(status, statusAccountId)
@@ -365,7 +399,8 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
       if (value.message_echoes?.length) {
         await processMessageEchoes(
           value.metadata?.phone_number_id,
-          value.message_echoes
+          value.message_echoes,
+          origin
         )
         continue
       }
@@ -411,6 +446,7 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
       }
 
       const config = configRows[0]
+      if (!(await isSignedForConfig(config, origin))) continue
 
       if (!config.registered_at) {
         await markRegisteredFromInbound(supabaseAdmin(), config.id)
@@ -472,14 +508,14 @@ async function handleStatusUpdate(
     )
   }
 
-  const advancedMessages = accountId
-    ? await applyMessageStatus(supabaseAdmin(), accountId, {
-        wamid: status.id,
-        status: status.status,
-        failure,
-        statusAt: metaTimestampToIso(status.timestamp),
-      })
-    : []
+  if (!accountId) return
+
+  const advancedMessages = await applyMessageStatus(supabaseAdmin(), accountId, {
+    wamid: status.id,
+    status: status.status,
+    failure,
+    statusAt: metaTimestampToIso(status.timestamp),
+  })
 
   // Webhook fan-out for this status change happens at the END of this
   // handler (after the broadcast mirror below), so a slow subscriber
@@ -489,7 +525,7 @@ async function handleStatusUpdate(
   //    (added in migration 003). The aggregate trigger on
   //    broadcast_recipients re-derives the parent broadcast's
   //    sent/delivered/read/failed counts automatically.
-  await applyBroadcastRecipientStatus(supabaseAdmin(), {
+  await applyBroadcastRecipientStatus(supabaseAdmin(), accountId, {
     whatsappMessageId: status.id,
     status: status.status,
     occurredAt: new Date(parseInt(status.timestamp) * 1000).toISOString(),
@@ -498,7 +534,6 @@ async function handleStatusUpdate(
 
   // 3) Webhook fan-out for messages we store (inbox / API sends).
   //    Runs last so a slow subscriber can't delay the mirrors above.
-  if (!accountId) return
   for (const advanced of advancedMessages) {
     await dispatchWebhookEvent(
       supabaseAdmin(),
@@ -624,19 +659,21 @@ const EVOLUTION_ECHO_DELAY_MS = 4000
 
 async function processMessageEchoes(
   phoneNumberId: string | undefined,
-  echoes: Array<WhatsAppMessage & { to?: string }>
+  echoes: Array<WhatsAppMessage & { to?: string }>,
+  origin: WebhookOrigin
 ) {
   if (!phoneNumberId) return
   const { data: config, error } = await supabaseAdmin()
     .from('whatsapp_config')
-    .select('account_id, user_id, access_token, mirror_inbound_media')
+    .select('*')
     .eq('phone_number_id', phoneNumberId)
     .maybeSingle()
   if (error || !config) {
     console.error('[webhook] echo: no single config for', phoneNumberId)
     return
   }
-  if (phoneNumberId.startsWith('evo:')) {
+  if (!(await isSignedForConfig(config, origin))) return
+  if (origin.evolution) {
     await new Promise((r) => setTimeout(r, EVOLUTION_ECHO_DELAY_MS))
   }
   const accessToken = decrypt(config.access_token)
@@ -1432,7 +1469,9 @@ function contactIdentityPatch(
   // on every inbound message from a contact with no WhatsApp profile
   // name.
   const name = identity.name || identity.waUsername
-  if (name && name !== existing.name) patch.name = name
+  if (name && name !== existing.name && isPlaceholderContactName(existing)) {
+    patch.name = name
+  }
 
   if (identity.waUserId && identity.waUserId !== existing.wa_user_id) {
     patch.wa_user_id = identity.waUserId
