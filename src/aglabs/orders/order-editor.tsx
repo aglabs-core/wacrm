@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { nextActionKey, nextOrderStatus, orderAmount, STATUS_LABEL_KEY, TERMINAL_STATUSES, type OrderStatus } from "./domain";
 import type { OrderSnapshot } from "./store";
 import { TONES, type OrderTone } from "./tones";
+import { sendOrderRequest as send } from "./request";
 
 type ItemRow = { key: number; quantity: string; name: string; unitPrice: string; note: string; showNote: boolean };
 type Form = {
@@ -76,11 +77,6 @@ function initialForm(order?: OrderSnapshot, customerName?: string | null): Form 
   };
 }
 
-async function send(url: string, method: "POST" | "PATCH", body: object) {
-  const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const data = (await res.json().catch(() => ({}))) as { error?: string; reference?: string; conversationId?: string | null };
-  return { ok: res.ok, data };
-}
 
 function OrderSheet({ open, onClose, order, conversationId, customerName }: {
   open: boolean;

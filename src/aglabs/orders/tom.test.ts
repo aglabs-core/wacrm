@@ -121,3 +121,18 @@ describe("Tom counts and finds Pedidos", () => {
   });
 });
 
+
+
+describe("Tom order totals with optional prices", () => {
+  it("labels the known subtotal instead of treating an unpriced order as zero", async () => {
+    vi.mocked(ordersPlacedBetween).mockResolvedValue({ ok: true, more: false, rows: [
+      { status: "recebido", fulfillment: "pickup", amount_cents: 10000, currency: "BRL" },
+      { status: "recebido", fulfillment: "pickup", amount_cents: null, currency: null },
+    ] });
+    const text = await answerOrderQuestion(ctx, { kind: "count", period: "today" }, null);
+    expect(text).toContain("2 pedidos hoje");
+    expect(text).toMatch(/Total com valor informado: R\$\s?100,00/);
+    expect(text).toContain("1 pedido sem valor informado");
+    expect(text).not.toContain("Total: R$");
+  });
+});

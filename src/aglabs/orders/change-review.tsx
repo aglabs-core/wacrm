@@ -16,6 +16,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useAssistant } from "@/aglabs/assistant/context";
 import { TONES } from "./tones";
+import { sendOrderRequest } from "./request";
 
 export function ChangeDecision({ orderId, changeId }: { orderId: string; changeId: string }) {
   const t = useTranslations("Orders");
@@ -28,13 +29,10 @@ export function ChangeDecision({ orderId, changeId }: { orderId: string; changeI
 
   async function decide(approve: boolean) {
     setBusy(true);
-    const res = await fetch(`/api/aglabs/orders/${orderId}/changes/${changeId}`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approve }),
-    });
-    const data = (await res.json().catch(() => ({}))) as { error?: string; conversationId?: string | null };
+    const { ok, data } = await sendOrderRequest(`/api/aglabs/orders/${orderId}/changes/${changeId}`, "POST", { approve });
     setBusy(false);
     setConfirming(false);
-    if (!res.ok) { toast.error(data.error ?? t("saveError")); return; }
+    if (!ok) { toast.error(data.error ?? t("saveError")); return; }
     if (approve) {
       toast.success(t("changeApproved"));
       startTransition(() => router.refresh());

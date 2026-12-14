@@ -93,9 +93,11 @@ async function answerCount(account: AccountContext, period: CountPeriod) {
   const total = currencies.size === 1
     ? money(valid.reduce((sum, r) => sum + (r.amount_cents ?? 0), 0), [...currencies][0])
     : null;
+  const unpriced = valid.filter((r) => r.amount_cents === null).length;
   const parts = [
     `${valid.length} ${valid.length === 1 ? "pedido" : "pedidos"} ${range.label}${modes.length ? ` (${modes.join(", ")})` : ""}.`,
-    total ? `Total: ${total}.` : "",
+    total ? `${unpriced ? "Total com valor informado" : "Total"}: ${total}.` : "",
+    unpriced ? `${unpriced} ${unpriced === 1 ? "pedido sem valor informado" : "pedidos sem valor informado"}.` : "",
     cancelled ? `${cancelled} ${cancelled === 1 ? "cancelado" : "cancelados"} fora da conta.` : "",
   ];
   return parts.filter(Boolean).join(" ");

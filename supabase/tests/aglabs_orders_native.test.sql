@@ -3,7 +3,7 @@
 -- server. Synthetic data only.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
-SELECT plan(41);
+SELECT plan(46);
 
 INSERT INTO auth.users (id, email, raw_user_meta_data) VALUES
   ('81000000-0000-4000-8000-000000000001', 'native-a@example.invalid', '{}'),
@@ -145,6 +145,18 @@ RESET ROLE;
 
 SELECT is((SELECT count(*) FROM public.aglabs_order_counters WHERE account_id = current_setting('test.nc')::uuid),
   0::bigint, 'a company without the module gets no counter');
+
+-- Minimum padding must never truncate the per-company counter.
+SET LOCAL ROLE service_role;
+UPDATE public.aglabs_order_counters SET last_number = 999 WHERE account_id = current_setting('test.na')::uuid;
+SELECT is(pg_temp.new_order('test.na'), 'P-1000', 'four-digit references remain unchanged');
+UPDATE public.aglabs_order_counters SET last_number = 9998 WHERE account_id = current_setting('test.na')::uuid;
+SELECT is(pg_temp.new_order('test.na'), 'P-9999', 'last four-digit reference is preserved');
+SELECT is(pg_temp.new_order('test.na'), 'P-10000', 'the next order keeps all five digits without colliding with P-1000');
+SELECT is(pg_temp.new_order('test.na'), 'P-10001', 'numbering continues after ten thousand');
+UPDATE public.aglabs_order_counters SET last_number = 99999998 WHERE account_id = current_setting('test.na')::uuid;
+SELECT is(pg_temp.new_order('test.na'), 'P-99999999', 'the complete supported eight-digit counter is preserved');
+RESET ROLE;
 
 SELECT * FROM finish();
 ROLLBACK;
