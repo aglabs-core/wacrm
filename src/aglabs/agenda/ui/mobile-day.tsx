@@ -20,9 +20,10 @@ import {
   type SchedulingPolicy,
 } from '@/aglabs/agenda/policy';
 import type { Booking } from '@/aglabs/agenda/ui/types';
+import { bookingTone, statusOf } from '@/aglabs/agenda/ui/status-style';
 
 // Phone layout of the Agenda: week strip, one day as a time grid and a
-// floating button to book. The desktop week board stays as it is.
+// floating button to book. The desktop uses the week grid (week-grid.tsx).
 
 const HOUR = 96; // px per hour: a 30 min booking shows name and time
 const shortDays = ['SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB', 'DOM'];
@@ -30,17 +31,17 @@ const longDays = ['segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', '
 const monthName = new Intl.DateTimeFormat('pt-BR', { month: 'long', timeZone: 'UTC' });
 const dayNumber = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', timeZone: 'UTC' });
 
-function minutesOf(value: string) {
+export function minutesOf(value: string) {
   const [h, m] = value.split(':').map(Number);
   return h * 60 + m;
 }
-function label(minutes: number) {
+export function label(minutes: number) {
   const h = Math.floor(minutes / 60) % 24;
   const m = minutes % 60;
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
-type Placed = {
+export type Placed = {
   booking: Booking;
   from: number;
   to: number;
@@ -49,7 +50,7 @@ type Placed = {
 };
 
 /** Side-by-side columns for overlapping bookings, like a calendar app. */
-function place(items: { booking: Booking; from: number; to: number }[]): Placed[] {
+export function place(items: { booking: Booking; from: number; to: number }[]): Placed[] {
   const sorted = [...items].sort((a, b) => a.from - b.from || b.to - a.to);
   const placed: Placed[] = [];
   let group: Placed[] = [];
@@ -73,14 +74,10 @@ function place(items: { booking: Booking; from: number; to: number }[]): Placed[
 }
 
 function tone(booking: Booking) {
-  if (booking.conflict)
-    return 'border-amber-500 bg-amber-500/15 text-amber-950 dark:text-amber-50';
-  if (booking.source === 'google')
-    return 'border-sky-500 bg-sky-500/15 text-sky-950 dark:text-sky-50';
-  return 'border-primary bg-primary/15 text-foreground';
+  return bookingTone(booking);
 }
 
-function StatusIcon({ booking }: { booking: Booking }) {
+export function StatusIcon({ booking }: { booking: Booking }) {
   if (booking.conflict)
     return <AlertTriangle className="size-3.5 shrink-0 text-amber-500" aria-label="Horário em conflito" />;
   if (booking.sync_state === 'error')
@@ -295,7 +292,7 @@ export function MobileDay({
                   }}
                 >
                   <span className="flex items-start justify-between gap-1">
-                    <span className="truncate text-[13px] leading-4 font-semibold">{name}</span>
+                    <span className={`truncate text-[13px] leading-4 font-semibold ${statusOf(booking) === 'cancelled' ? 'line-through' : ''}`}>{name}</span>
                     <StatusIcon booking={booking} />
                   </span>
                   {height >= 40 && (
