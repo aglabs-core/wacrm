@@ -1,11 +1,9 @@
 'use client';
 
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import {
-  AlertTriangle,
-  Clock3,
   ChevronLeft,
   ChevronRight,
   Loader2,
@@ -36,8 +34,6 @@ import {
   addDays,
   civilDate,
   civilKey,
-  dayBoundary,
-  isoDay,
   parsePolicy,
   type SchedulingPolicy,
   type Shift,
@@ -45,6 +41,7 @@ import {
 import { BookingSheet, type BookingTarget } from '@/aglabs/agenda/ui/booking-sheet';
 import { GooglePanel } from '@/aglabs/agenda/ui/google-panel';
 import { MobileDay, weekDayFor } from '@/aglabs/agenda/ui/mobile-day';
+import { WeekGrid } from '@/aglabs/agenda/ui/week-grid';
 import type { Booking, GoogleSummary } from '@/aglabs/agenda/ui/types';
 
 type Week = {
@@ -449,34 +446,6 @@ function Calendar({
   const week = result?.scope === scope && result.data ? result.data : undefined;
   const error = result?.key === key ? result.error : undefined;
   const start = week ? civilDate(week.week) : null;
-  const days = useMemo(() => {
-    if (!week || start === null) return [];
-    const formatTime = new Intl.DateTimeFormat('pt-BR', {
-      hour: '2-digit',
-      minute: '2-digit',
-      timeZone: week.timeZone,
-    }).format;
-    const dates = Array.from({ length: 8 }, (_, i) => addDays(start, i));
-    const boundaries = dates.map((day) => dayBoundary(day, week.timeZone));
-    const reservations = week.reservations.map((slot) => ({
-      ...slot,
-      start: Date.parse(slot.starts_at),
-      end: Date.parse(slot.ends_at),
-    }));
-    return dates.slice(0, 7).map((day, i) => ({
-      day,
-      shifts: week.policy?.shifts.filter((shift) => shift.day === isoDay(day)),
-      bookings: reservations
-        .filter(
-          (slot) => slot.start < boundaries[i + 1] && slot.end > boundaries[i]
-        )
-        .map((slot) => ({
-          booking: slot,
-          from: slot.start < boundaries[i] ? '00:00' : formatTime(slot.start),
-          to: slot.end >= boundaries[i + 1] ? '24:00' : formatTime(slot.end),
-        })),
-    }));
-  }, [start, week]);
   function navigate(ms: number | '') {
     setDate(ms === '' ? '' : civilKey(ms));
   }
@@ -659,127 +628,15 @@ function Calendar({
             onOpen={(booking) => setTarget({ mode: 'edit', booking })}
             onNew={(date, time) => setTarget({ mode: 'new', date, time })}
           />
-          <div className="hidden gap-3 md:grid md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
-            {days.map(({ day, shifts, bookings }, i) => {
-              return (
-                <article
-                  key={day}
-                  className={`flex min-w-0 flex-col gap-3 rounded-xl xl:min-h-64 border bg-card p-3 ${
-                    civilKey(day) === week.today
-                      ? 'border-primary/60 ring-1 ring-primary/30'
-                      : 'border-border'
-                  }`}
-                  aria-current={
-                    civilKey(day) === week.today ? 'date' : undefined
-                  }
-                >
-                  <div className="flex items-start justify-between gap-1">
-                    <h3 className="flex min-w-0 flex-col items-start gap-0.5 text-sm font-semibold text-foreground">
-                      {dayNames[i]}
-                      <span
-                        className={`text-xs font-normal whitespace-nowrap ${
-                          civilKey(day) === week.today ? 'rounded-full bg-primary px-1.5 py-0.5 font-medium text-primary-foreground' : 'text-muted-foreground'
-                        }`}
-                      >
-                        {shortDate.format(day)}
-                      </span>
-                    </h3>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label={`Agendar: ${dayNames[i]} ${shortDate.format(day)}`}
-                      title="Novo agendamento"
-                      onClick={() => setTarget({ mode: 'new', date: civilKey(day) })}
-                    >
-                      <Plus className="size-4" />
-                    </Button>
-                  </div>
-                  <div className="text-xs text-muted-foreground tabular-nums">
-                    {shifts?.length
-                      ? shifts.map((shift) => (
-                          <span key={shift.opens} className="mr-2 inline-block">
-                            {shift.opens}–{shift.closes}
-                          </span>
-                        ))
-                      : week.policy
-                        ? 'Fechado'
-                        : 'Sem expediente definido'}
-                  </div>
-                  {bookings.map(({ booking, from, to }) =>
-                    booking.kind === 'block' ? (
-                      <p
-                        key={booking.id}
-                        className="rounded-lg border-l-2 border-muted-foreground/40 bg-muted px-2.5 py-2 text-xs text-muted-foreground"
-                      >
-                        <span className="font-medium">{booking.title ?? 'Ocupado'}</span>
-                        <br />
-                        Dia ocupado · Google
-                      </p>
-                    ) : (
-                      <button
-                        type="button"
-                        key={booking.id}
-                        onClick={() => setTarget({ mode: 'edit', booking })}
-                        className={`w-full rounded-lg border-l-2 px-2.5 py-2 text-left text-sm transition-colors ${
-                          booking.conflict
-                            ? 'border-amber-500 bg-amber-100 text-amber-950 hover:bg-amber-200/70 dark:bg-amber-950 dark:text-amber-100'
-                            : 'border-primary bg-primary/10 hover:bg-primary/15'
-                        }`}
-                      >
-                        <span className="flex items-center justify-between gap-1">
-                          <span className="font-medium tabular-nums">
-                            {from}–{to}
-                          </span>
-                          <span className="flex items-center gap-1">
-                            {booking.conflict && (
-                              <AlertTriangle
-                                className="size-3.5"
-                                aria-label="Conflito de horário"
-                              />
-                            )}
-                            {booking.sync_state === 'pending' && (
-                              <Clock3
-                                className="text-muted-foreground size-3.5"
-                                aria-label="Enviando ao Google"
-                              />
-                            )}
-                            {booking.sync_state === 'error' && (
-                              <AlertTriangle
-                                className="text-destructive size-3.5"
-                                aria-label="Erro ao enviar ao Google"
-                              />
-                            )}
-                            {booking.source === 'google' && (
-                              <span
-                                className="text-muted-foreground text-[10px] font-semibold"
-                                title="Marcado no Google Agenda"
-                              >
-                                G
-                              </span>
-                            )}
-                          </span>
-                        </span>
-                        <span className="block truncate">
-                          {booking.title || booking.contact?.name || 'Agendamento'}
-                        </span>
-                        {booking.title && booking.contact?.name && (
-                          <span className="text-muted-foreground block truncate text-xs">
-                            {booking.contact.name}
-                          </span>
-                        )}
-                      </button>
-                    )
-                  )}
-                  {bookings.length === 0 && (
-                    <p className="rounded-lg border border-dashed border-border py-3 text-center text-xs text-muted-foreground xl:mt-auto">
-                      Sem agendamentos
-                    </p>
-                  )}
-                </article>
-              );
-            })}
-          </div>
+          <WeekGrid
+            start={start}
+            today={week.today}
+            timeZone={week.timeZone}
+            policy={week.policy}
+            reservations={week.reservations}
+            onOpen={(booking) => setTarget({ mode: 'edit', booking })}
+            onNew={(date, time) => setTarget({ mode: 'new', date, time })}
+          />
           <BookingSheet
             target={target}
             professionalId={week.selected}
@@ -792,6 +649,7 @@ function Calendar({
               week.google.status === 'active' ? (week.google.calendarName ?? 'Google') : null
             }
             onClose={() => setTarget(null)}
+            onRefresh={() => refresh((value) => value + 1)}
             onSaved={(message) => {
               setTarget(null);
               toast.success(message);

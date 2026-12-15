@@ -1,3 +1,5 @@
+import type { Attendance } from '@/aglabs/agenda/attendance';
+
 export type Booking = {
   id: string;
   starts_at: string;
@@ -9,6 +11,8 @@ export type Booking = {
   conflict: boolean;
   sync_state: 'local' | 'pending' | 'synced' | 'error';
   sync_error: string | null;
+  attendance_status?: Attendance;
+  birth_date?: string | null;
   contact: { id: string; name: string | null; phone: string | null } | null;
 };
 

@@ -7,6 +7,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { availableSlots, type Interval } from '@/aglabs/agenda/availability';
 import { addDays, civilDate, civilKey, dateInZone, isoDay, parsePolicy, type SchedulingPolicy } from '@/aglabs/agenda/policy';
 import { localInstant, localParts } from '@/aglabs/agenda/time';
+import { ATTENDANCE_LABEL, birthDate, isAttendance } from '@/aglabs/agenda/attendance';
 import type { Attendant } from './config';
 import { verifyRef } from './ref';
 
@@ -237,6 +238,9 @@ export async function book(ctx: Ctx, args: Record<string, unknown>) {
   if (!free.some((s) => s.start === start))
     throw new ToolError(`Esse horário não está livre.${noticeText(ctx)} Consulte os horários livres e ofereça outro.`);
   const note = str(args.observacao, 500);
+  const birth = birthDate(args.nascimento, new Date(ctx.now));
+  if (birth === undefined)
+    throw new ToolError('Data de nascimento inválida. Use AAAA-MM-DD ou deixe em branco.');
   const end = start + prof.policy.durationMinutes * MINUTE;
   const reserve = async (id: string) => {
     const { data, error } = await ctx.db.rpc('aglabs_agenda_book_internal', {
@@ -260,6 +264,14 @@ export async function book(ctx: Ctx, args: Record<string, unknown>) {
   if (result.status === 'slot_unavailable')
     throw new ToolError('Esse horário acabou de ser ocupado. Consulte os horários livres de novo.');
   if (result.status !== 'reserved' || !result.id) throw new ToolError('Não consegui marcar. Passe para a equipe.');
+  if (birth) {
+    const { error } = await ctx.db
+      .from('aglabs_agenda_reservations')
+      .update({ birth_date: birth })
+      .eq('account_id', ctx.attendant.accountId)
+      .eq('id', result.id);
+    if (error) throw error;
+  }
   return {
     professionalId: prof.id,
     text: `Agendado: ${describe(start, prof.policy.timeZone)} com ${prof.name} (${prof.policy.durationMinutes} min). Código do agendamento: ${result.id}`,
@@ -290,7 +302,7 @@ export async function myBookings(ctx: Ctx, args: Record<string, unknown>) {
   const conv = await conversation(ctx, args.conversa);
   const { data, error } = await ctx.db
     .from('aglabs_agenda_reservations')
-    .select('id,professional_id,starts_at')
+    .select('id,professional_id,starts_at,attendance_status')
     .eq('account_id', ctx.attendant.accountId)
     .eq('contact_id', conv.contactId)
     .eq('kind', 'booking')
@@ -313,7 +325,8 @@ export async function myBookings(ctx: Ctx, args: Record<string, unknown>) {
     ...data.map((r) => {
       const p = byId.get(r.professional_id as string);
       const tz = parsePolicy(p?.scheduling_policy)?.timeZone ?? 'America/Sao_Paulo';
-      return `- ${describe(Date.parse(r.starts_at as string), tz)} com ${p?.display_name ?? 'profissional'} (código ${r.id})`;
+      const status = isAttendance(r.attendance_status) ? ATTENDANCE_LABEL[r.attendance_status] : 'Marcado';
+      return `- ${describe(Date.parse(r.starts_at as string), tz)} com ${p?.display_name ?? 'profissional'} · ${status} (código ${r.id})`;
     }),
   ].join('\n');
 }
@@ -349,22 +362,37 @@ export async function reschedule(ctx: Ctx, args: Record<string, unknown>) {
   };
 }
 
+async function setStatus(ctx: Ctx, id: string, status: 'confirmed' | 'cancelled') {
+  const { data, error } = await ctx.db.rpc('aglabs_agenda_set_status_internal', {
+    p_account_id: ctx.attendant.accountId,
+    p_reservation: id,
+    p_status: status,
+  });
+  if (error) throw error;
+  return (data as { status: string }).status === 'updated';
+}
+
+/** The customer confirmed they will attend: status Confirmou. */
+export async function confirm(ctx: Ctx, args: Record<string, unknown>) {
+  const conv = await conversation(ctx, args.conversa);
+  const current = await ownBooking(ctx, conv.contactId, args.agendamento);
+  if (Date.parse(current.ends_at) <= ctx.now)
+    throw new ToolError('Esse agendamento já passou. Passe para a equipe.');
+  if (!(await setStatus(ctx, current.id, 'confirmed')))
+    throw new ToolError('Não consegui confirmar. Passe para a equipe.');
+  return {
+    professionalId: current.professional_id,
+    text: `Presença confirmada (status Confirmou). Código: ${current.id}`,
+  };
+}
+
+/** Cancel: stays on the Agenda as Cancelou and frees the slot. */
 export async function cancel(ctx: Ctx, args: Record<string, unknown>) {
   const conv = await conversation(ctx, args.conversa);
   const current = await ownBooking(ctx, conv.contactId, args.agendamento);
   if (withinNotice(ctx, current.starts_at))
     throw new ToolError(`Fora do prazo para desmarcar por aqui.${noticeText(ctx)} Passe para a equipe.`);
-  const { data, error } = await ctx.db.rpc('aglabs_agenda_update_internal', {
-    p_account_id: ctx.attendant.accountId,
-    p_reservation: current.id,
-    p_starts_at: null,
-    p_ends_at: null,
-    p_contact_id: null,
-    p_title: null,
-    p_note: null,
-    p_cancel: true,
-  });
-  if (error) throw error;
-  if ((data as { status: string }).status !== 'cancelled') throw new ToolError('Não consegui desmarcar. Passe para a equipe.');
-  return { professionalId: current.professional_id, text: 'Agendamento desmarcado.' };
+  if (!(await setStatus(ctx, current.id, 'cancelled')))
+    throw new ToolError('Não consegui desmarcar. Passe para a equipe.');
+  return { professionalId: current.professional_id, text: 'Agendamento desmarcado (status Cancelou na Agenda).' };
 }

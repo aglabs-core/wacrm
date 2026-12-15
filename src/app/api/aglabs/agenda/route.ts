@@ -62,11 +62,12 @@ export async function GET(req: Request) {
     const result = await supabaseAdmin()
       .from('aglabs_agenda_reservations')
       .select(
-        'id,starts_at,ends_at,title,note,source,kind,conflict,sync_state,sync_error,contact:contacts(id,name,phone)'
+        'id,starts_at,ends_at,title,note,source,kind,conflict,sync_state,sync_error,attendance_status,birth_date,contact:contacts(id,name,phone)'
       )
       .eq('account_id', accountId)
       .eq('professional_id', selected.id)
-      .is('cancelled_at', null)
+      // Cancelled bookings stay on the grid (struck through); removed ones go.
+      .or('cancelled_at.is.null,attendance_status.eq.cancelled')
       .gt('ends_at', start)
       .lt('starts_at', end)
       .order('starts_at')
