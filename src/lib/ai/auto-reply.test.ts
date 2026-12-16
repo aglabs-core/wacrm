@@ -7,6 +7,8 @@ const h = vi.hoisted(() => ({
   isAutoReplyConnectionCurrent: vi.fn(),
   runAgentTools: vi.fn(),
   buildConversationContext: vi.fn(),
+  replyContextCalls: [] as unknown[][],
+  replyIds: vi.fn<(args: unknown[]) => string[]>(() => []),
   retrieveKnowledge: vi.fn(),
   generateReply: vi.fn(),
   engineSendText: vi.fn(),
@@ -40,7 +42,17 @@ vi.mock('@/aglabs/attendant/turn', () => ({
   attendantSystemPrompt: h.attendantSystemPrompt,
   finishAttendantHandoff: h.finishAttendantHandoff,
 }))
-vi.mock('./context', () => ({ buildConversationContext: h.buildConversationContext }))
+// AG LABS: auto-reply reads buildReplyContext; tests keep driving the
+// messages through h.buildConversationContext and the ids through h.replyIds.
+vi.mock('./context', () => ({
+  buildReplyContext: async (...callArgs: unknown[]) => {
+    h.replyContextCalls.push(callArgs)
+    return {
+      messages: await h.buildConversationContext(...callArgs),
+      customerIds: h.replyIds(callArgs),
+    }
+  },
+}))
 vi.mock('./knowledge', () => ({ retrieveKnowledge: h.retrieveKnowledge }))
 vi.mock('./generate', () => ({ generateReply: h.generateReply }))
 vi.mock('@/lib/flows/meta-send', () => ({
@@ -143,6 +155,8 @@ beforeEach(() => {
   h.state.updates = []
   h.state.rpcCalls = []
   h.state.latestInbound = [{ message_id: 'wamid.inbound-1' }]
+  h.replyContextCalls.length = 0
+  h.replyIds.mockReset().mockReturnValue([])
   h.loadAiConfig.mockResolvedValue(aiConfig())
   h.loadAttendant.mockResolvedValue(null)
   h.isAttendantActive.mockReset().mockResolvedValue(true)
@@ -460,5 +474,116 @@ describe('dispatchInboundToAiReply — managed agent', () => {
     await dispatchInboundToAiReply(ARGS)
     expect(h.engineSendText).not.toHaveBeenCalled()
     expect(h.finishAttendantHandoff).toHaveBeenCalledTimes(1)
+  })
+})
+
+// AG LABS: one turn per conversation (Bia answered twice, 16/12/2026).
+describe('dispatchInboundToAiReply — one turn per conversation', () => {
+  function deferred<T>() {
+    let resolve!: (v: T) => void
+    const promise = new Promise<T>((r) => (resolve = r))
+    return { promise, resolve }
+  }
+  const flush = () => new Promise((r) => setTimeout(r, 0))
+  // A fresh account per test: the per-account AI rate limit is real here.
+  let n = 0
+  let A = ARGS
+  let SECOND = ARGS
+  beforeEach(() => {
+    n += 1
+    A = { ...ARGS, accountId: `acct-turn-${n}` }
+    SECOND = { ...A, inboundMessageId: 'wamid.inbound-2' }
+  })
+
+  it('folds a message that lands during generation into one reply', async () => {
+    const first = deferred<{ text: string; handoff: boolean }>()
+    h.generateReply
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce({ text: 'Bom dia! O endereço é…', handoff: false })
+    h.state.latestInbound = [{ message_id: 'wamid.inbound-2' }]
+    h.replyIds.mockImplementation((args: unknown[]) => args[2] as string[])
+
+    const running = dispatchInboundToAiReply(A)
+    await flush()
+    await dispatchInboundToAiReply(SECOND) // queued on the running turn
+    expect(h.generateReply).toHaveBeenCalledTimes(1)
+    first.resolve({ text: 'Bom dia! Seja bem-vinda…', handoff: false })
+    await running
+
+    expect(h.generateReply).toHaveBeenCalledTimes(2)
+    expect(h.engineSendText).toHaveBeenCalledTimes(1)
+    expect(h.engineSendText).toHaveBeenCalledWith(expect.objectContaining({ text: 'Bom dia! O endereço é…' }))
+    expect(h.replyContextCalls.at(-1)?.[2]).toEqual(['wamid.inbound-1', 'wamid.inbound-2'])
+  })
+
+  it('answers only the new message when it lands while the reply is being sent', async () => {
+    const sending = deferred<{ whatsapp_message_id: string }>()
+    h.engineSendText.mockReturnValueOnce(sending.promise).mockResolvedValue({ whatsapp_message_id: 'm2' })
+    h.generateReply
+      .mockResolvedValueOnce({ text: 'Olá!', handoff: false })
+      .mockResolvedValueOnce({ text: 'Fica na Rua São Sebastião.', handoff: false })
+    h.replyIds.mockImplementation((args: unknown[]) => args[2] as string[])
+
+    const running = dispatchInboundToAiReply(A)
+    await vi.waitFor(() => expect(h.engineSendText).toHaveBeenCalledTimes(1))
+    await dispatchInboundToAiReply(SECOND)
+    h.state.latestInbound = [{ message_id: 'wamid.inbound-2' }]
+    sending.resolve({ whatsapp_message_id: 'm1' })
+    await running
+
+    expect(h.engineSendText).toHaveBeenCalledTimes(2)
+    expect(h.replyContextCalls.at(-1)?.[2]).toEqual(['wamid.inbound-2'])
+  })
+
+  it('does not answer again a message the running reply already covered', async () => {
+    const first = deferred<{ text: string; handoff: boolean }>()
+    h.generateReply.mockReturnValueOnce(first.promise)
+    // Both messages were already in the history the agent is answering.
+    h.replyIds.mockReturnValue(['wamid.inbound-1', 'wamid.inbound-2'])
+    h.state.latestInbound = [{ message_id: 'wamid.inbound-2' }]
+
+    const running = dispatchInboundToAiReply(A)
+    await flush()
+    await dispatchInboundToAiReply(SECOND)
+    first.resolve({ text: 'Olá!', handoff: false })
+    await running
+
+    expect(h.generateReply).toHaveBeenCalledTimes(1)
+    expect(h.engineSendText).toHaveBeenCalledTimes(1)
+  })
+
+  it('still answers a customer who keeps typing', async () => {
+    let calls = 0
+    h.replyIds.mockImplementation((args: unknown[]) => args[2] as string[])
+    h.generateReply.mockImplementation(async () => {
+      calls += 1
+      if (calls <= 3) await dispatchInboundToAiReply({ ...A, inboundMessageId: `wamid.more-${calls}` })
+      return { text: `resposta ${calls}`, handoff: false }
+    })
+    h.state.latestInbound = [{ message_id: 'wamid.more-3' }]
+    await dispatchInboundToAiReply(A)
+    // two replies discarded to fold new messages in, then one sent; the
+    // message that arrived during that send gets its own answer.
+    expect(h.engineSendText.mock.calls.map((c) => c[0].text)).toEqual(['resposta 3', 'resposta 4'])
+  })
+
+  it('keeps conversations independent', async () => {
+    h.replyIds.mockReturnValue(['wamid.inbound-1', 'wamid.inbound-2'])
+    const first = deferred<{ text: string; handoff: boolean }>()
+    h.generateReply.mockReturnValueOnce(first.promise)
+    const running = dispatchInboundToAiReply(A)
+    await flush()
+    await dispatchInboundToAiReply({ ...SECOND, conversationId: 'conv-2' })
+    expect(h.generateReply).toHaveBeenCalledTimes(2)
+    first.resolve({ text: 'Olá!', handoff: false })
+    await running
+    expect(h.engineSendText).toHaveBeenCalledTimes(2)
+  })
+
+  it('frees the conversation after a failed turn', async () => {
+    h.generateReply.mockRejectedValueOnce(new Error('agent down'))
+    await dispatchInboundToAiReply(A)
+    await dispatchInboundToAiReply(A)
+    expect(h.engineSendText).toHaveBeenCalledTimes(1)
   })
 })
