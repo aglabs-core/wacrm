@@ -38,26 +38,28 @@ import {
   type SchedulingPolicy,
   type Shift,
 } from '@/aglabs/agenda/policy';
-import { BookingSheet, type BookingTarget } from '@/aglabs/agenda/ui/booking-sheet';
+import {
+  BookingSheet,
+  type BookingTarget,
+} from '@/aglabs/agenda/ui/booking-sheet';
 import { GooglePanel } from '@/aglabs/agenda/ui/google-panel';
 import { MobileDay, weekDayFor } from '@/aglabs/agenda/ui/mobile-day';
 import { WeekGrid } from '@/aglabs/agenda/ui/week-grid';
-import type { Booking, GoogleSummary } from '@/aglabs/agenda/ui/types';
-
-type Week = {
-  professionals: { id: string; name: string }[];
-  selected: string;
-  policy: SchedulingPolicy | null;
-  timeZone: string;
-  week: string;
-  today: string;
-  canEdit: boolean;
-  reservations: Booking[];
-  google: GoogleSummary;
-};
+import type { Week } from '@/aglabs/agenda/ui/types';
+import {
+  claimWeeks,
+  forgetWeeks,
+  loadWeek,
+  peekWeek,
+  weekUrl,
+} from '@/aglabs/agenda/ui/week-store';
+import { useDesktop } from '@/aglabs/agenda/ui/use-desktop';
 
 const googleResults: Record<string, [boolean, string]> = {
-  connected: [true, 'Conta Google conectada. Escolha a agenda para sincronizar.'],
+  connected: [
+    true,
+    'Conta Google conectada. Escolha a agenda para sincronizar.',
+  ],
   reconnected: [true, 'Google Agenda reconectado.'],
   cancelled: [false, 'Conexão com o Google cancelada.'],
   scopes: [false, 'Autorize o acesso à agenda e aos eventos para conectar.'],
@@ -129,7 +131,12 @@ function PolicyEditor({
     >
       <SheetTrigger
         render={
-          <Button type="button" variant="outline" aria-disabled={refreshing} aria-label="Expediente" />
+          <Button
+            type="button"
+            variant="outline"
+            aria-disabled={refreshing}
+            aria-label="Expediente"
+          />
         }
       >
         <Settings2 className="size-4" />
@@ -396,9 +403,11 @@ function PolicyEditor({
 }
 
 function Calendar({
+  account,
   initialProfessional,
   googleResult,
 }: {
+  account: string;
   initialProfessional: string;
   googleResult: string | null;
 }) {
@@ -413,39 +422,64 @@ function Calendar({
     data?: Week;
     error?: string;
   }>();
+  // The week on screen while another one loads: stays visible (dimmed)
+  // instead of a spinner, so the grid does not jump.
+  const [shown, setShown] = useState<Week>();
+  // Weeks cached for one account never show under another.
+  claimWeeks(account);
   const scope = `${professional}/${date}`;
   const key = `${scope}/${version}`;
+  const lastVersion = useRef(version);
   useEffect(() => {
-    const abort = new AbortController();
-    const q = new URLSearchParams();
-    if (professional) q.set('professional', professional);
-    if (date) q.set('week', date);
-    fetch(`/api/aglabs/agenda?${q}`, {
-      cache: 'no-store',
-      signal: abort.signal,
-    })
-      .then(async (response) => {
-        if (!response.ok)
-          return {
-            key,
-            error: [403, 404].includes(response.status)
-              ? 'Agenda indisponível para esta empresa ou perfil.'
-              : 'Não foi possível carregar a Agenda.',
-          };
-        return { key, scope, data: (await response.json()) as Week };
-      })
-      .then((value) => {
-        if (!abort.signal.aborted) setResult(value);
-      })
-      .catch(() => {
-        if (!abort.signal.aborted)
-          setResult({ key, error: 'Não foi possível carregar a Agenda.' });
+    let live = true;
+    const url = weekUrl(professional, date);
+    // A change (booking, expediente, Google) makes every cached week stale.
+    const changed = lastVersion.current !== version;
+    lastVersion.current = version;
+    if (changed) forgetWeeks();
+    const cached = peekWeek(url);
+    loadWeek(url, cached ? 0 : 30_000).then((value) => {
+      if (!live) return;
+      if ('data' in value) {
+        setResult({ key, scope, data: value.data });
+        return;
+      }
+      if (cached) return; // keep the week we already have on screen
+      setResult({
+        key,
+        error: [403, 404].includes(value.status)
+          ? 'Agenda indisponível para esta empresa ou perfil.'
+          : 'Não foi possível carregar a Agenda.',
       });
-    return () => abort.abort();
-  }, [date, professional, key, scope]);
-  const week = result?.scope === scope && result.data ? result.data : undefined;
+    });
+    return () => {
+      live = false;
+    };
+  }, [account, date, professional, version, key, scope]);
+  // A week already cached shows at once while it is refreshed.
+  const current =
+    (result?.scope === scope && result.data) ||
+    peekWeek(weekUrl(professional, date));
+  if (current && current !== shown) setShown(current);
+  // Fetch the weeks on either side ahead of time.
+  useEffect(() => {
+    if (!current) return;
+    const at = civilDate(current.week);
+    if (at === null) return;
+    const id = setTimeout(() => {
+      for (const d of [addDays(at, 7), addDays(at, -7)])
+        void loadWeek(weekUrl(professional, civilKey(d)), 60_000);
+    }, 300);
+    return () => clearTimeout(id);
+  }, [current, professional]);
   const error = result?.key === key ? result.error : undefined;
+  const loading = !current;
+  const week = error ? undefined : (current ?? shown);
+  const desktop = useDesktop();
   const start = week ? civilDate(week.week) : null;
+  // ‹ › step from the week asked for, not the one still on screen, so quick
+  // clicks while a week loads are not lost.
+  const anchor = (date ? civilDate(date) : null) ?? start;
   function navigate(ms: number | '') {
     setDate(ms === '' ? '' : civilKey(ms));
   }
@@ -454,17 +488,18 @@ function Calendar({
   const newBooking = () => {
     if (!week || start === null) return;
     const today = civilDate(week.today);
-    const inWeek = today !== null && today >= start && today < addDays(start, 7);
+    const inWeek =
+      today !== null && today >= start && today < addDays(start, 7);
     setTarget({ mode: 'new', date: civilKey(inWeek ? today : start) });
   };
   return (
     <div className="space-y-4 md:space-y-6" aria-labelledby="agenda-title">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 id="agenda-title" className="text-2xl font-bold text-foreground">
+          <h1 id="agenda-title" className="text-foreground text-2xl font-bold">
             Agenda
           </h1>
-          <p className="mt-1 hidden text-sm text-muted-foreground sm:block">
+          <p className="text-muted-foreground mt-1 hidden text-sm sm:block">
             Agendamentos, expediente e horários ocupados.
           </p>
         </div>
@@ -474,7 +509,9 @@ function Calendar({
               key={`google/${week.selected}`}
               professionalId={week.selected}
               professionalName={selectedName}
-              autoOpen={googleResult === 'connected' || googleResult === 'scopes'}
+              autoOpen={
+                googleResult === 'connected' || googleResult === 'scopes'
+              }
               onChanged={() => refresh((value) => value + 1)}
             />
             {week.canEdit && (
@@ -488,7 +525,11 @@ function Calendar({
                 }}
               />
             )}
-            <Button type="button" className="hidden md:inline-flex" onClick={newBooking}>
+            <Button
+              type="button"
+              className="hidden md:inline-flex"
+              onClick={newBooking}
+            >
               <Plus className="size-4" /> Novo agendamento
             </Button>
           </div>
@@ -496,7 +537,7 @@ function Calendar({
       </div>
       {error && (
         <div className="flex h-64 flex-col items-center justify-center gap-2">
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-destructive text-sm">
             {error}
           </p>
           <Button
@@ -512,29 +553,35 @@ function Calendar({
         </div>
       )}
       {!week && !error && (
-        <div role="status" aria-label="Carregando semana" className="flex h-64 items-center justify-center">
-          <Loader2 className="size-6 animate-spin text-primary" />
+        <div
+          role="status"
+          aria-label="Carregando semana"
+          className="flex h-64 items-center justify-center"
+        >
+          <Loader2 className="text-primary size-6 animate-spin" />
         </div>
       )}
       {week && start !== null && (
         <>
           <div className="hidden gap-3 md:flex md:flex-col lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center rounded-lg border border-border bg-card">
+              <div className="border-border bg-card flex items-center rounded-lg border">
                 <Button
                   type="button"
                   size="icon"
                   variant="ghost"
                   className="rounded-r-none"
                   aria-label="Semana anterior"
-                  onClick={() => navigate(addDays(start, -7))}
+                  onClick={() =>
+                    anchor !== null && navigate(addDays(anchor, -7))
+                  }
                 >
                   <ChevronLeft className="size-4" />
                 </Button>
                 <Button
                   type="button"
                   variant="ghost"
-                  className="rounded-none border-x border-border"
+                  className="border-border rounded-none border-x"
                   onClick={() => navigate('')}
                 >
                   Hoje
@@ -545,20 +592,29 @@ function Calendar({
                   variant="ghost"
                   className="rounded-l-none"
                   aria-label="Próxima semana"
-                  onClick={() => navigate(addDays(start, 7))}
+                  onClick={() =>
+                    anchor !== null && navigate(addDays(anchor, 7))
+                  }
                 >
                   <ChevronRight className="size-4" />
                 </Button>
               </div>
-              <h2 className="text-base font-semibold text-foreground">
-                {shortDate.format(start)} – {shortDate.format(addDays(start, 6))}
-                <span className="ml-1.5 font-normal text-muted-foreground">
+              <h2 className="text-foreground text-base font-semibold">
+                {shortDate.format(start)} –{' '}
+                {shortDate.format(addDays(start, 6))}
+                <span className="text-muted-foreground ml-1.5 font-normal">
                   {week.week.slice(0, 4)}
                 </span>
               </h2>
+              {loading && (
+                <Loader2
+                  aria-label="Carregando semana"
+                  className="text-muted-foreground size-4 animate-spin"
+                />
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-xs text-muted-foreground">
+              <span className="border-border bg-card text-muted-foreground inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs">
                 <span
                   aria-hidden="true"
                   className={`size-1.5 rounded-full ${week.google.status === 'active' ? 'bg-emerald-500' : 'bg-muted-foreground/50'}`}
@@ -567,7 +623,7 @@ function Calendar({
                   ? `Google: ${week.google.calendarName ?? 'agenda'}`
                   : 'Agenda interna'}
               </span>
-              <span className="inline-flex items-center rounded-full border border-border bg-card px-2.5 py-1 text-xs text-muted-foreground">
+              <span className="border-border bg-card text-muted-foreground inline-flex items-center rounded-full border px-2.5 py-1 text-xs">
                 {week.policy
                   ? `${week.policy.durationMinutes} min por atendimento`
                   : 'Expediente não configurado'}
@@ -577,7 +633,10 @@ function Calendar({
                   value={week.selected}
                   onValueChange={(v) => v && setProfessional(v as string)}
                 >
-                  <SelectTrigger aria-label="Profissional" className="min-w-44 bg-card">
+                  <SelectTrigger
+                    aria-label="Profissional"
+                    className="bg-card min-w-44"
+                  >
                     <SelectValue>{selectedName}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
@@ -589,15 +648,21 @@ function Calendar({
                   </SelectContent>
                 </Select>
               ) : (
-                <span className="inline-flex items-center rounded-full border border-border bg-card px-2.5 py-1 text-xs font-medium text-foreground">
+                <span className="border-border bg-card text-foreground inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium">
                   {selectedName}
                 </span>
               )}
             </div>
           </div>
           {week.professionals.length > 1 && (
-            <Select value={week.selected} onValueChange={(v) => v && setProfessional(v as string)}>
-              <SelectTrigger aria-label="Profissional" className="w-full bg-card md:hidden">
+            <Select
+              value={week.selected}
+              onValueChange={(v) => v && setProfessional(v as string)}
+            >
+              <SelectTrigger
+                aria-label="Profissional"
+                className="bg-card w-full md:hidden"
+              >
                 <SelectValue>{selectedName}</SelectValue>
               </SelectTrigger>
               <SelectContent>
@@ -609,34 +674,43 @@ function Calendar({
               </SelectContent>
             </Select>
           )}
-          <MobileDay
-            start={start}
-            today={week.today}
-            timeZone={week.timeZone}
-            policy={week.policy}
-            reservations={week.reservations}
-            selected={weekDayFor(start, week.today, pickedDay)}
-            onSelect={setPickedDay}
-            onWeek={(ms) => {
-              setPickedDay(ms === '' ? null : ms);
-              navigate(ms);
-            }}
-            onJump={(value) => {
-              setPickedDay(civilDate(value));
-              setDate(value);
-            }}
-            onOpen={(booking) => setTarget({ mode: 'edit', booking })}
-            onNew={(date, time) => setTarget({ mode: 'new', date, time })}
-          />
-          <WeekGrid
-            start={start}
-            today={week.today}
-            timeZone={week.timeZone}
-            policy={week.policy}
-            reservations={week.reservations}
-            onOpen={(booking) => setTarget({ mode: 'edit', booking })}
-            onNew={(date, time) => setTarget({ mode: 'new', date, time })}
-          />
+          <div
+            aria-busy={loading}
+            className={`transition-opacity ${loading ? 'opacity-60' : ''}`}
+          >
+            {desktop !== true && (
+              <MobileDay
+                start={start}
+                today={week.today}
+                timeZone={week.timeZone}
+                policy={week.policy}
+                reservations={week.reservations}
+                selected={weekDayFor(start, week.today, pickedDay)}
+                onSelect={setPickedDay}
+                onWeek={(ms) => {
+                  setPickedDay(ms === '' ? null : ms);
+                  navigate(ms);
+                }}
+                onJump={(value) => {
+                  setPickedDay(civilDate(value));
+                  setDate(value);
+                }}
+                onOpen={(booking) => setTarget({ mode: 'edit', booking })}
+                onNew={(date, time) => setTarget({ mode: 'new', date, time })}
+              />
+            )}
+            {desktop !== false && (
+              <WeekGrid
+                start={start}
+                today={week.today}
+                timeZone={week.timeZone}
+                policy={week.policy}
+                reservations={week.reservations}
+                onOpen={(booking) => setTarget({ mode: 'edit', booking })}
+                onNew={(date, time) => setTarget({ mode: 'new', date, time })}
+              />
+            )}
+          </div>
           <BookingSheet
             target={target}
             professionalId={week.selected}
@@ -646,7 +720,9 @@ function Calendar({
             timeZone={week.timeZone}
             defaultDuration={week.policy?.durationMinutes ?? 30}
             googleCalendar={
-              week.google.status === 'active' ? (week.google.calendarName ?? 'Google') : null
+              week.google.status === 'active'
+                ? (week.google.calendarName ?? 'Google')
+                : null
             }
             onClose={() => setTarget(null)}
             onRefresh={() => refresh((value) => value + 1)}
@@ -666,7 +742,17 @@ function AgendaContent() {
   const params = useSearchParams();
   const router = useRouter();
   const googleResult = params.get('google');
-  const initialProfessional = params.get('professional') ?? '';
+  const rawProfessional = params.get('professional') ?? '';
+  const initialProfessional = /^[\da-f-]{36}$/i.test(rawProfessional)
+    ? rawProfessional
+    : '';
+  // Start loading the week while the session is still being read; the
+  // Calendar picks up the same request instead of waiting for it.
+  useState(() => {
+    if (typeof window !== 'undefined')
+      void loadWeek(weekUrl(initialProfessional, ''), 30_000);
+  });
+  const accountKey = `${user?.id}/${accountId}/${accountRole}`;
   // Result of the Google sign-in redirect: show once, then clean the URL.
   useEffect(() => {
     if (!googleResult) return;
@@ -677,15 +763,20 @@ function AgendaContent() {
   }, [googleResult, router]);
   if (accountStatus === 'loading') {
     return (
-      <div role="status" aria-label="Carregando Agenda" className="flex h-64 items-center justify-center">
-        <Loader2 className="size-6 animate-spin text-primary" />
+      <div
+        role="status"
+        aria-label="Carregando Agenda"
+        className="flex h-64 items-center justify-center"
+      >
+        <Loader2 className="text-primary size-6 animate-spin" />
       </div>
     );
   }
   return (
     <Calendar
-      key={`${user?.id}/${accountId}/${accountRole}`}
-      initialProfessional={/^[\da-f-]{36}$/i.test(initialProfessional) ? initialProfessional : ''}
+      key={accountKey}
+      account={accountKey}
+      initialProfessional={initialProfessional}
       googleResult={googleResult}
     />
   );
@@ -695,9 +786,13 @@ export default function AgendaPage() {
   return (
     <Suspense
       fallback={
-        <div role="status" aria-label="Carregando Agenda" className="flex h-64 items-center justify-center">
-        <Loader2 className="size-6 animate-spin text-primary" />
-      </div>
+        <div
+          role="status"
+          aria-label="Carregando Agenda"
+          className="flex h-64 items-center justify-center"
+        >
+          <Loader2 className="text-primary size-6 animate-spin" />
+        </div>
       }
     >
       <AgendaContent />

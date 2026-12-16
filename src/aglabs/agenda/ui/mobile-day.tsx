@@ -27,9 +27,23 @@ import { bookingTone, statusOf } from '@/aglabs/agenda/ui/status-style';
 
 const HOUR = 96; // px per hour: a 30 min booking shows name and time
 const shortDays = ['SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB', 'DOM'];
-const longDays = ['segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo'];
-const monthName = new Intl.DateTimeFormat('pt-BR', { month: 'long', timeZone: 'UTC' });
-const dayNumber = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', timeZone: 'UTC' });
+const longDays = [
+  'segunda',
+  'terça',
+  'quarta',
+  'quinta',
+  'sexta',
+  'sábado',
+  'domingo',
+];
+const monthName = new Intl.DateTimeFormat('pt-BR', {
+  month: 'long',
+  timeZone: 'UTC',
+});
+const dayNumber = new Intl.DateTimeFormat('pt-BR', {
+  day: 'numeric',
+  timeZone: 'UTC',
+});
 
 export function minutesOf(value: string) {
   const [h, m] = value.split(':').map(Number);
@@ -50,7 +64,9 @@ export type Placed = {
 };
 
 /** Side-by-side columns for overlapping bookings, like a calendar app. */
-export function place(items: { booking: Booking; from: number; to: number }[]): Placed[] {
+export function place(
+  items: { booking: Booking; from: number; to: number }[]
+): Placed[] {
   const sorted = [...items].sort((a, b) => a.from - b.from || b.to - a.to);
   const placed: Placed[] = [];
   let group: Placed[] = [];
@@ -63,7 +79,9 @@ export function place(items: { booking: Booking; from: number; to: number }[]): 
   };
   for (const item of sorted) {
     if (group.length && item.from >= groupEnd) close();
-    const busy = new Set(group.filter((p) => p.to > item.from).map((p) => p.column));
+    const busy = new Set(
+      group.filter((p) => p.to > item.from).map((p) => p.column)
+    );
     let column = 0;
     while (busy.has(column)) column += 1;
     group.push({ ...item, column, columns: 1 });
@@ -79,13 +97,33 @@ function tone(booking: Booking) {
 
 export function StatusIcon({ booking }: { booking: Booking }) {
   if (booking.conflict)
-    return <AlertTriangle className="size-3.5 shrink-0 text-amber-500" aria-label="Horário em conflito" />;
+    return (
+      <AlertTriangle
+        className="size-3.5 shrink-0 text-amber-500"
+        aria-label="Horário em conflito"
+      />
+    );
   if (booking.sync_state === 'error')
-    return <AlertTriangle className="size-3.5 shrink-0 text-destructive" aria-label="Erro ao enviar ao Google" />;
+    return (
+      <AlertTriangle
+        className="text-destructive size-3.5 shrink-0"
+        aria-label="Erro ao enviar ao Google"
+      />
+    );
   if (booking.sync_state === 'pending')
-    return <Clock3 className="size-3.5 shrink-0 text-amber-500" aria-label="Enviando ao Google" />;
+    return (
+      <Clock3
+        className="size-3.5 shrink-0 text-amber-500"
+        aria-label="Enviando ao Google"
+      />
+    );
   if (booking.sync_state === 'synced' || booking.source === 'google')
-    return <CheckCircle2 className="size-3.5 shrink-0 text-emerald-500" aria-label="Sincronizado com o Google" />;
+    return (
+      <CheckCircle2
+        className="size-3.5 shrink-0 text-emerald-500"
+        aria-label="Sincronizado com o Google"
+      />
+    );
   return null;
 }
 
@@ -114,7 +152,10 @@ export function MobileDay({
   onOpen: (booking: Booking) => void;
   onNew: (date: string, time?: string) => void;
 }) {
-  const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(start, i)), [start]);
+  const days = useMemo(
+    () => Array.from({ length: 7 }, (_, i) => addDays(start, i)),
+    [start]
+  );
   const index = Math.max(0, days.indexOf(selected));
   const selectedKey = civilKey(selected);
   const { allDay, timed, from, to, shifts } = useMemo(() => {
@@ -131,7 +172,10 @@ export function MobileDay({
         timed.push({
           booking: b,
           from: Math.max(0, Math.round((s - lo) / 60_000)),
-          to: Math.min(Math.round((hi - lo) / 60_000), Math.round((e - lo) / 60_000)),
+          to: Math.min(
+            Math.round((hi - lo) / 60_000),
+            Math.round((e - lo) / 60_000)
+          ),
         });
     }
     // One hour range for the whole week, so switching days does not jump.
@@ -156,21 +200,26 @@ export function MobileDay({
   useEffect(() => {
     if (selectedKey !== today) return;
     const tick = () =>
-      setNow(Math.round((Date.now() - dayBoundary(selected, timeZone)) / 60_000));
+      setNow(
+        Math.round((Date.now() - dayBoundary(selected, timeZone)) / 60_000)
+      );
     tick();
     const id = setInterval(tick, 60_000);
     return () => clearInterval(id);
   }, [selected, selectedKey, timeZone, today]);
   const step = policy?.stepMinutes ?? 30;
-  const hours = Array.from({ length: (to - from) / 60 }, (_, i) => from + i * 60);
+  const hours = Array.from(
+    { length: (to - from) / 60 },
+    (_, i) => from + i * 60
+  );
   const y = (m: number) => ((m - from) / 60) * HOUR;
   const month = monthName.format(selected);
 
   return (
     <div className="space-y-3 md:hidden">
       <div className="flex items-center justify-between gap-2">
-        <label className="relative inline-flex h-9 items-center gap-2 rounded-full border border-border bg-card px-3 text-sm font-semibold text-foreground">
-          <CalendarDays className="size-4 text-primary" aria-hidden="true" />
+        <label className="border-border bg-card text-foreground relative inline-flex h-9 items-center gap-2 rounded-full border px-3 text-sm font-semibold">
+          <CalendarDays className="text-primary size-4" aria-hidden="true" />
           <span className="first-letter:uppercase">{`${month} ${civilKey(selected).slice(0, 4)}`}</span>
           <input
             type="date"
@@ -181,19 +230,41 @@ export function MobileDay({
           />
         </label>
         <div className="flex items-center gap-1">
-          <Button type="button" variant="outline" size="sm" className="rounded-full" onClick={() => onWeek('')}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="rounded-full"
+            onClick={() => onWeek('')}
+          >
             Hoje
           </Button>
-          <Button type="button" variant="ghost" size="icon-sm" aria-label="Semana anterior" onClick={() => onWeek(addDays(selected, -7))}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Semana anterior"
+            onClick={() => onWeek(addDays(selected, -7))}
+          >
             <ChevronLeft className="size-4" />
           </Button>
-          <Button type="button" variant="ghost" size="icon-sm" aria-label="Próxima semana" onClick={() => onWeek(addDays(selected, 7))}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Próxima semana"
+            onClick={() => onWeek(addDays(selected, 7))}
+          >
             <ChevronRight className="size-4" />
           </Button>
         </div>
       </div>
 
-      <div className="grid grid-cols-7 gap-1" role="tablist" aria-label="Dias da semana">
+      <div
+        className="grid grid-cols-7 gap-1"
+        role="tablist"
+        aria-label="Dias da semana"
+      >
         {days.map((day, i) => {
           const active = day === selected;
           const isToday = civilKey(day) === today;
@@ -214,51 +285,69 @@ export function MobileDay({
                     : 'text-foreground hover:bg-muted'
               }`}
             >
-              <span className={`text-[11px] font-medium ${active ? '' : 'text-muted-foreground'} ${isToday && !active ? 'text-primary' : ''}`}>
+              <span
+                className={`text-[11px] font-medium ${active ? '' : 'text-muted-foreground'} ${isToday && !active ? 'text-primary' : ''}`}
+              >
                 {shortDays[i]}
               </span>
-              <span className="text-lg leading-6 font-semibold tabular-nums">{dayNumber.format(day)}</span>
+              <span className="text-lg leading-6 font-semibold tabular-nums">
+                {dayNumber.format(day)}
+              </span>
             </button>
           );
         })}
       </div>
 
-      <section aria-label={`Agendamentos de ${longDays[index]}`} className="rounded-xl border border-border bg-card">
-        <div className="flex min-h-11 border-b border-border">
-          <span className="w-12 shrink-0 px-1 py-2 text-center text-[10px] leading-tight font-medium text-muted-foreground uppercase">
+      <section
+        aria-label={`Agendamentos de ${longDays[index]}`}
+        className="border-border bg-card rounded-xl border"
+      >
+        <div className="border-border flex min-h-11 border-b">
+          <span className="text-muted-foreground w-12 shrink-0 px-1 py-2 text-center text-[10px] leading-tight font-medium uppercase">
             Dia inteiro
           </span>
           <div className="flex min-w-0 flex-1 flex-col gap-1 py-1.5 pr-1.5">
             {allDay.map((b) => (
-              <p key={b.id} className="truncate rounded-md border-l-2 border-muted-foreground/40 bg-muted px-2 py-1 text-xs text-muted-foreground">
+              <p
+                key={b.id}
+                className="border-muted-foreground/40 bg-muted text-muted-foreground truncate rounded-md border-l-2 px-2 py-1 text-xs"
+              >
                 {b.title ?? 'Ocupado'} · Google
               </p>
             ))}
             {!allDay.length && !shifts.length && (
-              <p className="py-1 text-xs text-muted-foreground">{policy ? 'Fechado' : 'Sem expediente definido'}</p>
+              <p className="text-muted-foreground py-1 text-xs">
+                {policy ? 'Fechado' : 'Sem expediente definido'}
+              </p>
             )}
           </div>
         </div>
         <div className="relative" style={{ height: hours.length * HOUR }}>
           {shifts.length > 0 && (
-            <div aria-hidden="true" className="absolute inset-y-0 right-0 left-12 bg-muted/40" />
+            <div
+              aria-hidden="true"
+              className="bg-muted/40 absolute inset-y-0 right-0 left-12"
+            />
           )}
           {shifts.map(([o, c]) => (
             <div
               key={o}
               aria-hidden="true"
-              className="absolute right-0 left-12 bg-card"
-              style={{ top: y(Math.max(o, from)), height: y(Math.min(c, to)) - y(Math.max(o, from)) }}
+              className="bg-card absolute right-0 left-12"
+              style={{
+                top: y(Math.max(o, from)),
+                height: y(Math.min(c, to)) - y(Math.max(o, from)),
+              }}
             />
           ))}
           {hours.map((h) => (
             <div key={h} className="absolute inset-x-0" style={{ top: y(h) }}>
               <span
-                className={`absolute left-0 w-12 text-center text-[11px] text-muted-foreground tabular-nums ${h === from ? 'translate-y-0.5' : '-translate-y-1/2'}`}
+                className={`text-muted-foreground absolute left-0 w-12 text-center text-[11px] tabular-nums ${h === from ? 'translate-y-0.5' : '-translate-y-1/2'}`}
               >
                 {label(h)}
               </span>
-              <div className="ml-12 border-t border-border/70" />
+              <div className="border-border/70 ml-12 border-t" />
             </div>
           ))}
           <div className="absolute inset-y-0 right-0 left-12">
@@ -269,14 +358,17 @@ export function MobileDay({
                   type="button"
                   tabIndex={-1}
                   aria-hidden="true"
-                  className="absolute inset-x-0 active:bg-primary/10"
+                  className="active:bg-primary/10 absolute inset-x-0"
                   style={{ top: y(h + m), height: HOUR / 2 }}
-                  onClick={() => onNew(selectedKey, label(Math.floor((h + m) / step) * step))}
+                  onClick={() =>
+                    onNew(selectedKey, label(Math.floor((h + m) / step) * step))
+                  }
                 />
               ))
             )}
             {placed.map(({ booking, from: s, to: e, column, columns }) => {
-              const name = booking.title || booking.contact?.name || 'Agendamento';
+              const name =
+                booking.title || booking.contact?.name || 'Agendamento';
               const height = Math.max(26, y(e) - y(s) - 2);
               return (
                 <button
@@ -292,20 +384,30 @@ export function MobileDay({
                   }}
                 >
                   <span className="flex items-start justify-between gap-1">
-                    <span className={`truncate text-[13px] leading-4 font-semibold ${statusOf(booking) === 'cancelled' ? 'line-through' : ''}`}>{name}</span>
+                    <span
+                      className={`truncate text-[13px] leading-4 font-semibold ${statusOf(booking) === 'cancelled' ? 'line-through' : ''}`}
+                    >
+                      {name}
+                    </span>
                     <StatusIcon booking={booking} />
                   </span>
                   {height >= 40 && (
-                    <span className="block truncate text-[11px] leading-4 opacity-75 tabular-nums">
+                    <span className="block truncate text-[11px] leading-4 tabular-nums opacity-75">
                       {label(s)} – {label(e)}
-                      {booking.title && booking.contact?.name ? ` · ${booking.contact.name}` : ''}
+                      {booking.title && booking.contact?.name
+                        ? ` · ${booking.contact.name}`
+                        : ''}
                     </span>
                   )}
                 </button>
               );
             })}
             {now !== null && now >= from && now <= to && (
-              <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 z-10" style={{ top: y(now) }}>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 z-10"
+                style={{ top: y(now) }}
+              >
                 <span className="absolute -top-[5px] -left-[5px] size-2.5 rounded-full bg-red-500" />
                 <div className="border-t-2 border-red-500" />
               </div>
@@ -314,7 +416,9 @@ export function MobileDay({
         </div>
       </section>
       {!timed.length && !allDay.length && (
-        <p className="text-center text-xs text-muted-foreground">Toque em um horário para agendar.</p>
+        <p className="text-muted-foreground text-center text-xs">
+          Toque em um horário para agendar.
+        </p>
       )}
       <div className="h-16" aria-hidden="true" />
       <Button
@@ -330,8 +434,13 @@ export function MobileDay({
   );
 }
 
-export function weekDayFor(start: number, today: string, picked: number | null) {
-  if (picked !== null && picked >= start && picked < addDays(start, 7)) return picked;
+export function weekDayFor(
+  start: number,
+  today: string,
+  picked: number | null
+) {
+  if (picked !== null && picked >= start && picked < addDays(start, 7))
+    return picked;
   const t = civilDate(today);
   return t !== null && t >= start && t < addDays(start, 7) ? t : start;
 }
