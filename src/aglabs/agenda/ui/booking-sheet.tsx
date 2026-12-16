@@ -148,6 +148,7 @@ export function BookingSheet({
   onClose,
   onSaved,
   onRefresh,
+  onDeleted,
 }: {
   target: BookingTarget | null;
   professionalId: string;
@@ -159,6 +160,8 @@ export function BookingSheet({
   onSaved: (message: string) => void;
   /** Status changed: reload the week but keep the sheet open. */
   onRefresh?: () => void;
+  /** Deleted: the page keeps it so Ctrl+Z can bring it back. */
+  onDeleted?: (booking: Booking) => void;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
   const [form, setForm] = useState({
@@ -263,7 +266,6 @@ export function BookingSheet({
   return (
     <Sheet
       open={target !== null}
-      disablePointerDismissal
       onOpenChange={(next, event) => {
         if (saving) {
           event.cancel();
@@ -512,11 +514,16 @@ export function BookingSheet({
                   variant="destructive"
                   disabled={saving}
                   onClick={async () => {
-                    if (editing && (await send('DELETE', { id: editing.id })))
+                    if (editing && (await send('DELETE', { id: editing.id }))) {
+                      onDeleted?.({
+                        ...editing,
+                        attendance_status: attendance,
+                      });
                       onSaved(
                         'Agendamento excluído.' +
                           (googleCalendar ? ' Removendo do Google Agenda.' : '')
                       );
+                    }
                   }}
                 >
                   {saving ? 'Excluindo…' : 'Excluir'}

@@ -42,6 +42,23 @@ const dayMonth = new Intl.DateTimeFormat('pt-BR', {
 
 type Timed = { booking: Booking; from: number; to: number };
 
+// Drag a card to another day or time. Starts after a few pixels so a plain
+// click still opens the booking.
+type Drag = {
+  booking: Booking;
+  pointer: number;
+  x: number;
+  y: number;
+  scroll: number;
+  day: number;
+  from: number;
+  to: number;
+  moved: boolean;
+  /** Where it would land: day column and start minute. */
+  at: { day: number; from: number };
+};
+const DRAG_START_PX = 4;
+
 export function WeekGrid({
   start,
   today,
@@ -50,6 +67,7 @@ export function WeekGrid({
   reservations,
   onOpen,
   onNew,
+  onMove,
 }: {
   start: number;
   today: string;
@@ -58,6 +76,8 @@ export function WeekGrid({
   reservations: Booking[];
   onOpen: (booking: Booking) => void;
   onNew: (date: string, time?: string) => void;
+  /** Moved by drag; absent when the person cannot edit the Agenda. */
+  onMove?: (booking: Booking, startsAt: string, endsAt: string) => void;
 }) {
   const days = useMemo(
     () => Array.from({ length: 7 }, (_, i) => addDays(start, i)),
@@ -187,6 +207,49 @@ export function WeekGrid({
   const gridHeight = halves.length * half;
   const scrolls = room !== null && gridHeight > room;
   const y = (m: number) => ((m - from) / 30) * half;
+
+  const gridRef = useRef<HTMLDivElement>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  // A drag ends with a click on the card; that click must not open it.
+  const dropped = useRef(false);
+  const dragTo = (d: Drag, clientX: number, clientY: number): Drag => {
+    const grid = gridRef.current;
+    const body = bodyRef.current;
+    if (!grid) return d;
+    const moved =
+      d.moved ||
+      Math.abs(clientX - d.x) > DRAG_START_PX ||
+      Math.abs(clientY - d.y) > DRAG_START_PX;
+    if (!moved) return d;
+    const rect = grid.getBoundingClientRect();
+    const timeCol = grid.firstElementChild?.getBoundingClientRect().width ?? 0;
+    const colW = (rect.width - timeCol) / 7;
+    const day = Math.min(
+      6,
+      Math.max(0, Math.floor((clientX - rect.left - timeCol) / colW))
+    );
+    const dy = clientY - d.y + (body?.scrollTop ?? 0) - d.scroll;
+    const length = d.to - d.from;
+    const delta = Math.round(((dy / half) * 30) / step) * step;
+    const start = Math.min(Math.max(d.from + delta, from), to - length);
+    return { ...d, moved: true, at: { day, from: start } };
+  };
+  // Near the top or bottom edge of a scrolling day, scroll along.
+  const edgeScroll = (clientY: number) => {
+    const body = bodyRef.current;
+    if (!body || !scrolls) return;
+    const r = body.getBoundingClientRect();
+    if (clientY < r.top + 24) body.scrollTop -= 12;
+    else if (clientY > r.bottom - 24) body.scrollTop += 12;
+  };
+  useEffect(() => {
+    if (!drag) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setDrag(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [drag]);
   // When the day scrolls, start near the current time (or the first booking).
   const scrolledFor = useRef<string | null>(null);
   useEffect(() => {
@@ -282,7 +345,11 @@ export function WeekGrid({
         style={scrolls && room !== null ? { maxHeight: room } : undefined}
         onScroll={peek ? hidePeek : undefined}
       >
-        <div className="relative flex" style={{ height: gridHeight }}>
+        <div
+          ref={gridRef}
+          className={`relative flex ${drag?.moved ? 'cursor-grabbing select-none' : ''}`}
+          style={{ height: gridHeight }}
+        >
           <div className={`${TIME_COL} relative shrink-0`}>
             {halves.map((m) =>
               m % 60 === 0 ? (
@@ -347,10 +414,70 @@ export function WeekGrid({
                         key={booking.id}
                         type="button"
                         onClick={() => {
+                          if (dropped.current) {
+                            dropped.current = false;
+                            return;
+                          }
                           hidePeek();
                           onOpen(booking);
                         }}
+                        onPointerDown={(event) => {
+                          if (
+                            !onMove ||
+                            event.button !== 0 ||
+                            status === 'cancelled'
+                          )
+                            return;
+                          event.currentTarget.setPointerCapture(
+                            event.pointerId
+                          );
+                          setDrag({
+                            booking,
+                            pointer: event.pointerId,
+                            x: event.clientX,
+                            y: event.clientY,
+                            scroll: bodyRef.current?.scrollTop ?? 0,
+                            day: i,
+                            from: s,
+                            to: e,
+                            moved: false,
+                            at: { day: i, from: s },
+                          });
+                        }}
+                        onPointerMove={(event) => {
+                          if (drag?.pointer !== event.pointerId) return;
+                          const next = dragTo(
+                            drag,
+                            event.clientX,
+                            event.clientY
+                          );
+                          if (next.moved) {
+                            hidePeek();
+                            edgeScroll(event.clientY);
+                          }
+                          if (next !== drag) setDrag(next);
+                        }}
+                        onPointerUp={(event) => {
+                          if (drag?.pointer !== event.pointerId) return;
+                          const d = dragTo(drag, event.clientX, event.clientY);
+                          setDrag(null);
+                          if (!d.moved) return;
+                          dropped.current = true;
+                          setTimeout(() => (dropped.current = false), 0);
+                          if (d.at.day === d.day && d.at.from === d.from)
+                            return;
+                          const lo = dayBoundary(days[d.at.day], timeZone);
+                          const startsAt = lo + d.at.from * 60_000;
+                          const endsAt = startsAt + (d.to - d.from) * 60_000;
+                          onMove?.(
+                            booking,
+                            new Date(startsAt).toISOString(),
+                            new Date(endsAt).toISOString()
+                          );
+                        }}
+                        onPointerCancel={() => setDrag(null)}
                         onMouseEnter={(event) => {
+                          if (drag?.moved) return;
                           const r = event.currentTarget.getBoundingClientRect();
                           clearTimeout(peekTimer.current);
                           peekTimer.current = setTimeout(
@@ -372,7 +499,7 @@ export function WeekGrid({
                         }}
                         onMouseLeave={hidePeek}
                         aria-label={`${name}, ${label(s)} a ${label(e)}, ${ATTENDANCE_LABEL[status]}`}
-                        className={`bg-card hover:ring-foreground/15 focus-visible:ring-ring absolute isolate z-[1] cursor-pointer overflow-hidden rounded-md border-l-[3px] px-1.5 py-0.5 text-left leading-[13px] transition-shadow hover:z-[3] hover:shadow-md hover:ring-1 focus-visible:ring-2 focus-visible:outline-none ${STATUS_EDGE[status]}`}
+                        className={`${drag?.moved && drag.booking.id === booking.id ? 'opacity-40' : ''} ${onMove && status !== 'cancelled' ? 'touch-none' : ''} bg-card hover:ring-foreground/15 focus-visible:ring-ring absolute isolate z-[1] cursor-pointer overflow-hidden rounded-md border-l-[3px] px-1.5 py-0.5 text-left leading-[13px] transition-shadow hover:z-[3] hover:shadow-md hover:ring-1 focus-visible:ring-2 focus-visible:outline-none ${STATUS_EDGE[status]}`}
                         style={{
                           top: y(s) + 1,
                           height,
@@ -401,6 +528,29 @@ export function WeekGrid({
                       </button>
                     );
                   }
+                )}
+                {drag?.moved && drag.at.day === i && (
+                  <div
+                    aria-hidden="true"
+                    className="border-primary bg-primary/10 text-primary pointer-events-none absolute inset-x-0.5 z-[4] rounded-md border-2 border-dashed px-1.5 py-0.5 text-[11px] leading-[13px] font-semibold shadow-md"
+                    style={{
+                      top: y(drag.at.from) + 1,
+                      height: Math.max(
+                        MIN_HALF - 2,
+                        y(drag.at.from + drag.to - drag.from) -
+                          y(drag.at.from) -
+                          2
+                      ),
+                    }}
+                  >
+                    <span className="block truncate">
+                      {bookingNames(drag.booking).name}
+                    </span>
+                    <span className="block text-[10px] tabular-nums">
+                      {label(drag.at.from)} –{' '}
+                      {label(drag.at.from + drag.to - drag.from)}
+                    </span>
+                  </div>
                 )}
                 {i === todayIndex &&
                   now !== null &&

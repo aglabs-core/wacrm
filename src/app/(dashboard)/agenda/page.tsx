@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import {
@@ -45,6 +45,8 @@ import {
 import { GooglePanel } from '@/aglabs/agenda/ui/google-panel';
 import { MobileDay, weekDayFor } from '@/aglabs/agenda/ui/mobile-day';
 import { WeekGrid } from '@/aglabs/agenda/ui/week-grid';
+import { moveBooking, restoreBooking } from '@/aglabs/agenda/ui/actions';
+import type { Booking } from '@/aglabs/agenda/ui/types';
 import type { Week } from '@/aglabs/agenda/ui/types';
 import {
   claimWeeks,
@@ -416,6 +418,17 @@ function Calendar({
   const [target, setTarget] = useState<BookingTarget | null>(null);
   const [pickedDay, setPickedDay] = useState<number | null>(null);
   const [version, refresh] = useState(0);
+  // Moves shown at once while they are saved (booking id → new times).
+  const [moved, setMoved] = useState<
+    Record<string, { starts_at: string; ends_at: string }>
+  >({});
+  // Last deletes and moves, newest last, for Ctrl+Z (no button on purpose).
+  const undo = useRef<
+    (
+      | { kind: 'deleted'; booking: Booking; professional: string }
+      | { kind: 'moved'; booking: Booking; startsAt: string; endsAt: string }
+    )[]
+  >([]);
   const [result, setResult] = useState<{
     key: string;
     scope?: string;
@@ -474,7 +487,89 @@ function Calendar({
   }, [current, professional]);
   const error = result?.key === key ? result.error : undefined;
   const loading = !current;
-  const week = error ? undefined : (current ?? shown);
+  const loaded = error ? undefined : (current ?? shown);
+  // Apply moves still being saved; drop them once the week shows them.
+  const week = useMemo(() => {
+    if (!loaded || Object.keys(moved).length === 0) return loaded;
+    return {
+      ...loaded,
+      reservations: loaded.reservations.map((b) =>
+        moved[b.id] ? { ...b, ...moved[b.id] } : b
+      ),
+    };
+  }, [loaded, moved]);
+  const professionalId = week?.selected ?? '';
+  const move = async (b: Booking, startsAt: string, endsAt: string) => {
+    setMoved((m) => ({
+      ...m,
+      [b.id]: { starts_at: startsAt, ends_at: endsAt },
+    }));
+    const result = await moveBooking(b, startsAt, endsAt);
+    if (result.ok) {
+      undo.current = [
+        ...undo.current.slice(-19),
+        { kind: 'moved', booking: b, startsAt: b.starts_at, endsAt: b.ends_at },
+      ];
+      refresh((value) => value + 1);
+    } else {
+      toast.error(result.error);
+      setMoved((m) => {
+        const rest = { ...m };
+        delete rest[b.id];
+        return rest;
+      });
+    }
+  };
+  // Clear a move once the loaded week already has the new times.
+  useEffect(() => {
+    if (!loaded) return;
+    setMoved((m) => {
+      const keep = Object.fromEntries(
+        Object.entries(m).filter(([id, t]) => {
+          const b = loaded.reservations.find((r) => r.id === id);
+          return b && Date.parse(b.starts_at) !== Date.parse(t.starts_at);
+        })
+      );
+      return Object.keys(keep).length === Object.keys(m).length ? m : keep;
+    });
+  }, [loaded]);
+  // Ctrl+Z / ⌘Z brings back the last deleted booking or undoes the last move.
+  const undoing = useRef(false);
+  useEffect(() => {
+    const onKey = async (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.shiftKey) return;
+      if (event.key.toLowerCase() !== 'z') return;
+      const el = event.target as HTMLElement | null;
+      if (
+        el?.closest('input, textarea, select, [contenteditable="true"]') ||
+        document.querySelector('[data-slot="sheet-content"]')
+      )
+        return;
+      const last = undo.current.at(-1);
+      if (!last || undoing.current) return;
+      event.preventDefault();
+      undoing.current = true;
+      try {
+        const result =
+          last.kind === 'deleted'
+            ? await restoreBooking(last.booking, last.professional)
+            : await moveBooking(last.booking, last.startsAt, last.endsAt);
+        if (result.ok) {
+          undo.current = undo.current.slice(0, -1);
+          toast.success(
+            last.kind === 'deleted'
+              ? 'Agendamento restaurado.'
+              : 'Agendamento voltou ao horário anterior.'
+          );
+          refresh((value) => value + 1);
+        } else toast.error(result.error);
+      } finally {
+        undoing.current = false;
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const desktop = useDesktop();
   const start = week ? civilDate(week.week) : null;
   // ‹ › step from the week asked for, not the one still on screen, so quick
@@ -708,6 +803,7 @@ function Calendar({
                 reservations={week.reservations}
                 onOpen={(booking) => setTarget({ mode: 'edit', booking })}
                 onNew={(date, time) => setTarget({ mode: 'new', date, time })}
+                onMove={week.canEdit ? move : undefined}
               />
             )}
           </div>
@@ -725,6 +821,12 @@ function Calendar({
                 : null
             }
             onClose={() => setTarget(null)}
+            onDeleted={(booking) => {
+              undo.current = [
+                ...undo.current.slice(-19),
+                { kind: 'deleted', booking, professional: professionalId },
+              ];
+            }}
             onRefresh={() => refresh((value) => value + 1)}
             onSaved={(message) => {
               setTarget(null);
