@@ -50,3 +50,60 @@ export async function buildConversationContext(
       content: text,
     }))
 }
+
+// AG LABS: context for an auto-reply turn (Bia answered twice / answered
+// her own messages, 16/12/2026).
+//
+// A customer row's created_at is the WhatsApp send time, while our own
+// replies are stamped when they are stored. A customer message typed while
+// the agent was answering therefore sorts BEFORE that answer, the history
+// ends on an assistant message, and an OpenAI-compatible agent (Hermes)
+// takes that last message as the customer's turn: it answered its own text.
+// The messages that triggered this turn are by definition unanswered, so
+// they go last, in their own order.
+interface ReplyRow extends DbMessage {
+  message_id?: string | null
+}
+
+export interface ReplyContext {
+  messages: ChatMessage[]
+  /** WhatsApp ids of the customer messages included in `messages`. */
+  customerIds: string[]
+}
+
+export function orderForReply(rows: ReplyRow[], newestIds: readonly string[]): ReplyRow[] {
+  const newest = new Set(newestIds.filter(Boolean))
+  if (!newest.size) return rows
+  const isNew = (m: ReplyRow) => m.sender_type === 'customer' && !!m.message_id && newest.has(m.message_id)
+  return [...rows.filter((m) => !isNew(m)), ...rows.filter(isNew)]
+}
+
+export async function buildReplyContext(
+  db: SupabaseClient,
+  conversationId: string,
+  newestIds: readonly string[] = [],
+  limit: number = aiContextMessageLimit(),
+): Promise<ReplyContext> {
+  const { data, error } = await db
+    .from('messages')
+    .select('sender_type, content_type, content_text, transcript, message_id')
+    .eq('conversation_id', conversationId)
+    .in('content_type', ['text', 'audio'])
+    .order('created_at', { ascending: false })
+    .limit(limit)
+
+  if (error) throw error
+
+  const rows = orderForReply(((data ?? []) as ReplyRow[]).reverse(), newestIds)
+    .map((m) => ({ m, text: messageText(m) }))
+    .filter(({ text }) => text)
+  return {
+    messages: rows.map(({ m, text }) => ({
+      role: m.sender_type === 'customer' ? 'user' : 'assistant',
+      content: text,
+    })),
+    customerIds: rows
+      .filter(({ m }) => m.sender_type === 'customer' && m.message_id)
+      .map(({ m }) => m.message_id as string),
+  }
+}
