@@ -17,6 +17,19 @@ export type Booking = {
 };
 
 export type GoogleSummary = {
-  status: 'disconnected' | 'calendar_required' | 'active' | 'reconnect_required';
+  status:
+    'disconnected' | 'calendar_required' | 'active' | 'reconnect_required';
   calendarName?: string | null;
+};
+
+export type Week = {
+  professionals: { id: string; name: string }[];
+  selected: string;
+  policy: import('@/aglabs/agenda/policy').SchedulingPolicy | null;
+  timeZone: string;
+  week: string;
+  today: string;
+  canEdit: boolean;
+  reservations: Booking[];
+  google: GoogleSummary;
 };

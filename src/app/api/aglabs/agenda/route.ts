@@ -1,5 +1,11 @@
 import { toErrorResponse } from '@/lib/auth/account';
-import { boundedJson, hidden, json, requireAgenda, uuid } from '@/aglabs/agenda/http';
+import {
+  boundedJson,
+  hidden,
+  json,
+  requireAgenda,
+  uuid,
+} from '@/aglabs/agenda/http';
 import { canEditSettings } from '@/lib/auth/roles';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
 import {
@@ -59,32 +65,38 @@ export async function GET(req: Request) {
     }
     const start = new Date(dayBoundary(week, timeZone)).toISOString();
     const end = new Date(dayBoundary(addDays(week, 7), timeZone)).toISOString();
-    const result = await supabaseAdmin()
-      .from('aglabs_agenda_reservations')
-      .select(
-        'id,starts_at,ends_at,title,note,source,kind,conflict,sync_state,sync_error,attendance_status,birth_date,contact:contacts(id,name,phone)'
-      )
-      .eq('account_id', accountId)
-      .eq('professional_id', selected.id)
-      // Cancelled bookings stay on the grid (struck through); removed ones go.
-      .or('cancelled_at.is.null,attendance_status.eq.cancelled')
-      .gt('ends_at', start)
-      .lt('starts_at', end)
-      .order('starts_at')
-      .limit(501);
+    // The week's bookings and the Google status are read together.
+    const [result, google] = await Promise.all([
+      supabaseAdmin()
+        .from('aglabs_agenda_reservations')
+        .select(
+          'id,starts_at,ends_at,title,note,source,kind,conflict,sync_state,sync_error,attendance_status,birth_date,contact:contacts(id,name,phone)'
+        )
+        .eq('account_id', accountId)
+        .eq('professional_id', selected.id)
+        // Cancelled bookings stay on the grid (struck through); removed ones go.
+        .or('cancelled_at.is.null,attendance_status.eq.cancelled')
+        .gt('ends_at', start)
+        .lt('starts_at', end)
+        .order('starts_at')
+        .limit(501),
+      supabaseAdmin()
+        .from('aglabs_agenda_google_connections')
+        .select('status,calendar_summary')
+        .eq('account_id', accountId)
+        .eq('professional_id', selected.id)
+        .maybeSingle(),
+    ]);
     if (result.error) throw result.error;
     if (result.data.length > 500)
       return json({ error: 'Limite de reservas nesta semana excedido.' }, 422);
-    const google = await supabaseAdmin()
-      .from('aglabs_agenda_google_connections')
-      .select('status,calendar_summary')
-      .eq('account_id', accountId)
-      .eq('professional_id', selected.id)
-      .maybeSingle();
     if (google.error) throw google.error;
     return json({
       google: google.data
-        ? { status: google.data.status, calendarName: google.data.calendar_summary }
+        ? {
+            status: google.data.status,
+            calendarName: google.data.calendar_summary,
+          }
         : { status: 'disconnected' },
       professionals: data.map(({ id, display_name }) => ({
         id,

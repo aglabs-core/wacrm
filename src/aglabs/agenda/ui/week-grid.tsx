@@ -18,9 +18,11 @@ import {
   place,
   StatusIcon,
 } from '@/aglabs/agenda/ui/mobile-day';
+import { BookingPeek, type Peek } from '@/aglabs/agenda/ui/booking-peek';
 import {
-  bookingTone,
   STATUS_DOT,
+  STATUS_EDGE,
+  STATUS_FILL,
   statusOf,
 } from '@/aglabs/agenda/ui/status-style';
 import type { Booking } from '@/aglabs/agenda/ui/types';
@@ -112,6 +114,24 @@ export function WeekGrid({
     const id = setInterval(tick, 60_000);
     return () => clearInterval(id);
   }, [days, todayIndex, timeZone]);
+
+  // Hover preview: shown after a short rest on a card, hidden on leave,
+  // on scroll and when the week changes.
+  const [peeked, setPeeked] = useState<{
+    peek: Peek | null;
+    of: Booking[];
+  }>({ peek: null, of: reservations });
+  const peek = peeked.of === reservations ? peeked.peek : null;
+  const setPeek = (value: Peek | null) =>
+    setPeeked({ peek: value, of: reservations });
+  const peekTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined
+  );
+  const hidePeek = () => {
+    clearTimeout(peekTimer.current);
+    setPeek(null);
+  };
+  useEffect(() => () => clearTimeout(peekTimer.current), []);
 
   const step = policy?.stepMinutes ?? 30;
   const hasAllDay = columns.some((c) => c.allDay.length > 0);
@@ -259,6 +279,7 @@ export function WeekGrid({
             : ''
         }
         style={scrolls && room !== null ? { maxHeight: room } : undefined}
+        onScroll={peek ? hidePeek : undefined}
       >
         <div className="relative flex" style={{ height: gridHeight }}>
           <div className={`${TIME_COL} relative shrink-0`}>
@@ -298,8 +319,7 @@ export function WeekGrid({
                     type="button"
                     tabIndex={-1}
                     aria-hidden="true"
-                    title={`Agendar ${label(m)}`}
-                    className={`hover:bg-primary/5 absolute inset-x-0 ${
+                    className={`group hover:bg-primary/5 absolute inset-x-0 cursor-pointer ${
                       m % 60 === 0
                         ? 'border-border border-t'
                         : 'border-border/60 border-t border-dashed'
@@ -308,7 +328,11 @@ export function WeekGrid({
                     onClick={() =>
                       onNew(date, label(Math.floor(m / step) * step))
                     }
-                  />
+                  >
+                    <span className="text-primary pointer-events-none absolute top-0.5 left-1.5 hidden text-[10px] font-medium tabular-nums group-hover:inline">
+                      + {label(Math.floor(m / step) * step)}
+                    </span>
+                  </button>
                 ))}
                 {placed.map(
                   ({ booking, from: s, to: e, column, columns: lanes }) => {
@@ -322,9 +346,33 @@ export function WeekGrid({
                       <button
                         key={booking.id}
                         type="button"
-                        onClick={() => onOpen(booking)}
-                        title={`${name} · ${label(s)}–${label(e)} · ${ATTENDANCE_LABEL[status]}`}
-                        className={`absolute z-[1] overflow-hidden rounded-md border-l-[3px] px-1.5 py-0.5 text-left leading-[13px] transition-[filter] hover:brightness-95 dark:hover:brightness-125 ${bookingTone(booking)}`}
+                        onClick={() => {
+                          hidePeek();
+                          onOpen(booking);
+                        }}
+                        onMouseEnter={(event) => {
+                          const r = event.currentTarget.getBoundingClientRect();
+                          clearTimeout(peekTimer.current);
+                          peekTimer.current = setTimeout(
+                            () =>
+                              setPeek({
+                                booking,
+                                from: s,
+                                to: e,
+                                day,
+                                rect: {
+                                  top: r.top,
+                                  left: r.left,
+                                  right: r.right,
+                                  bottom: r.bottom,
+                                },
+                              }),
+                            peek ? 0 : 350
+                          );
+                        }}
+                        onMouseLeave={hidePeek}
+                        aria-label={`${name}, ${label(s)} a ${label(e)}, ${ATTENDANCE_LABEL[status]}`}
+                        className={`bg-card hover:ring-foreground/15 focus-visible:ring-ring absolute isolate z-[1] cursor-pointer overflow-hidden rounded-md border-l-[3px] px-1.5 py-0.5 text-left leading-[13px] transition-shadow hover:z-[3] hover:shadow-md hover:ring-1 focus-visible:ring-2 focus-visible:outline-none ${STATUS_EDGE[status]}`}
                         style={{
                           top: y(s) + 1,
                           height,
@@ -332,6 +380,10 @@ export function WeekGrid({
                           width: `calc(${100 / lanes}% - 4px)`,
                         }}
                       >
+                        <span
+                          aria-hidden="true"
+                          className={`absolute inset-0 -z-10 ${STATUS_FILL[status]}`}
+                        />
                         <span className="flex items-center justify-between gap-1">
                           <span
                             className={`truncate text-[11px] font-semibold ${struck}`}
@@ -381,6 +433,7 @@ export function WeekGrid({
           </span>
         ))}
       </div>
+      {peek && <BookingPeek peek={peek} today={today} />}
     </section>
   );
 }
