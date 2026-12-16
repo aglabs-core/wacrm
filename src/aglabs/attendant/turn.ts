@@ -7,6 +7,7 @@ import type { ChatMessage } from '@/lib/ai/types';
 import type { Attendant } from './config';
 import { contactRef, conversationRef } from './ref';
 import { DEFAULT_TIME_ZONE, buildAttendantContext } from './prompt';
+import { customerBookings, linkFromTeamMessages } from './bookings';
 import { handoffRecipients, notifyHandoff } from './handoff';
 
 /** Company time zone: the first active professional's, else Brazil. */
@@ -40,8 +41,10 @@ async function companyName(db: SupabaseClient, accountId: string) {
 const TEAM_MESSAGES_MAX = 6;
 
 /** Text a person from the team sent (caption for media, rendered text otherwise). */
-function teamText(m: { content_type: string | null; content_text: string | null; media_caption?: string | null }) {
-  const text = (m.content_text ?? '').trim();
+type TeamMessage = { content_type: string | null; content_text: string | null; transcript?: string | null };
+
+function teamText(m: TeamMessage) {
+  const text = (m.content_text ?? '').trim() || (m.transcript ?? '').trim();
   if (m.content_type === 'text' || m.content_type === 'template' || m.content_type === 'interactive') return text;
   const kind: Record<string, string> = { image: 'imagem', video: 'vídeo', document: 'documento', audio: 'áudio' };
   const label = kind[m.content_type ?? ''];
@@ -65,7 +68,7 @@ export async function teamMessagesSinceAgent(db: SupabaseClient, conversationId:
     .maybeSingle();
   let q = db
     .from('messages')
-    .select('content_type,content_text,created_at')
+    .select('content_type,content_text,transcript,created_at')
     .eq('conversation_id', conversationId)
     .eq('sender_type', 'agent')
     .order('created_at', { ascending: false })
@@ -73,10 +76,33 @@ export async function teamMessagesSinceAgent(db: SupabaseClient, conversationId:
   if (lastBot?.created_at) q = q.gt('created_at', lastBot.created_at as string);
   const { data, error } = await q;
   if (error) return [];
-  return ((data ?? []) as { content_type: string | null; content_text: string | null }[])
+  return ((data ?? []) as TeamMessage[])
     .reverse()
     .map(teamText)
     .filter(Boolean);
+}
+
+/**
+ * The customer's appointments for this turn. First links the ones the team's
+ * reminders in this conversation identify, so "confirmado" already finds its
+ * appointment. Null when it fails: the turn goes on without the list.
+ */
+async function bookingsFor(
+  db: SupabaseClient,
+  attendant: Attendant,
+  contactId: string,
+  conversationId: string | null,
+  now: number
+): Promise<string[] | null> {
+  if (!attendant.modules.includes('agenda')) return null;
+  const { accountId } = attendant;
+  try {
+    if (conversationId) await linkFromTeamMessages(db, { accountId, conversationId, contactId, now });
+    return await customerBookings(db, { accountId, contactId, now });
+  } catch (err) {
+    console.error('[aglabs attendant] bookings failed:', err);
+    return null;
+  }
 }
 
 async function promptFor(
@@ -87,11 +113,12 @@ async function promptFor(
   now: Date,
   conversationId: string | null
 ) {
-  const [timeZone, contact, company, teamMessages] = await Promise.all([
+  const [timeZone, contact, company, teamMessages, bookings] = await Promise.all([
     companyTimeZone(db, attendant.accountId),
     contactOf(db, attendant.accountId, contactId),
     companyName(db, attendant.accountId),
     conversationId ? teamMessagesSinceAgent(db, conversationId) : Promise.resolve([]),
+    bookingsFor(db, attendant, contactId, conversationId, now.getTime()),
   ]);
   return buildAttendantContext({
     now,
@@ -102,6 +129,7 @@ async function promptFor(
     modules: attendant.modules,
     companyName: company,
     teamMessages,
+    bookings,
   });
 }
 
