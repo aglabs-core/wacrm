@@ -25,6 +25,7 @@ import {
   STATUS_FILL,
   statusOf,
 } from '@/aglabs/agenda/ui/status-style';
+import { bookingNames } from '@/aglabs/agenda/ui/names';
 import type { Booking } from '@/aglabs/agenda/ui/types';
 
 // px per 30 minutes. A short day stretches to fill the screen; a long one
@@ -336,8 +337,7 @@ export function WeekGrid({
                 ))}
                 {placed.map(
                   ({ booking, from: s, to: e, column, columns: lanes }) => {
-                    const name =
-                      booking.contact?.name || booking.title || 'Agendamento';
+                    const { name, detail } = bookingNames(booking);
                     const status = statusOf(booking);
                     const height = Math.max(MIN_HALF - 2, y(e) - y(s) - 2);
                     const struck =
@@ -396,9 +396,7 @@ export function WeekGrid({
                           className={`block truncate text-[10px] tabular-nums opacity-75 ${struck}`}
                         >
                           {label(s)} – {label(e)}
-                          {booking.title && booking.contact?.name
-                            ? ` · ${booking.title}`
-                            : ''}
+                          {detail ? ` · ${detail}` : ''}
                         </span>
                       </button>
                     );

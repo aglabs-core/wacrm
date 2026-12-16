@@ -135,6 +135,7 @@ type Row = {
   starts_at: string;
   ends_at: string;
   kind: string;
+  source?: string | null;
   title: string | null;
   professional_id: string;
   contact_id: string | null;
@@ -156,7 +157,7 @@ function line(row: Row, zone: string, names: Map<string, string> | null) {
   const who =
     row.kind === 'block'
       ? `Ocupado${row.title ? ` (${row.title})` : ''}`
-      : row.contact?.name || row.contact?.phone || row.title || 'Cliente';
+      : (row.source === 'google' && row.title) || row.contact?.name || row.contact?.phone || row.title || 'Cliente';
   const pro = names ? ` · ${names.get(row.professional_id) ?? ''}` : '';
   // Only the statuses that say something new; Marcado is the default.
   const status =
@@ -215,7 +216,7 @@ async function agendaContext(account: AccountContext): Promise<AgendaContext | s
 async function reservations(ctx: AgendaContext, account: AccountContext, from: number, to: number) {
   const result = await ctx.db
     .from('aglabs_agenda_reservations')
-    .select('starts_at,ends_at,kind,title,professional_id,contact_id,attendance_status,contact:contacts(name,phone)')
+    .select('starts_at,ends_at,kind,source,title,professional_id,contact_id,attendance_status,contact:contacts(name,phone)')
     .eq('account_id', account.accountId)
     .in('professional_id', ctx.pros.map((p) => p.id))
     .is('cancelled_at', null)

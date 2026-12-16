@@ -6,6 +6,7 @@
 import { ageOn, ATTENDANCE_LABEL } from '@/aglabs/agenda/attendance';
 import { label } from '@/aglabs/agenda/ui/mobile-day';
 import { STATUS_DOT, statusOf } from '@/aglabs/agenda/ui/status-style';
+import { bookingNames } from '@/aglabs/agenda/ui/names';
 import type { Booking } from '@/aglabs/agenda/ui/types';
 
 export type Peek = {
@@ -36,8 +37,7 @@ function syncNote(b: Booking) {
 export function BookingPeek({ peek, today }: { peek: Peek; today: string }) {
   const { booking: b, from, to, day, rect } = peek;
   const status = statusOf(b);
-  const name = b.contact?.name || b.title || 'Agendamento';
-  const subject = b.contact?.name && b.title ? b.title : null;
+  const { name, detail: subject } = bookingNames(b);
   const sync = syncNote(b);
   const vw = window.innerWidth;
   const vh = window.innerHeight;

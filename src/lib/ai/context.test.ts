@@ -68,6 +68,23 @@ describe('buildConversationContext', () => {
   })
 })
 
+describe('mídia do cliente no histórico', () => {
+  it('notes what the customer sent, never what we sent', async () => {
+    const out = await buildConversationContext(
+      fakeDb([
+        { sender_type: 'agent', content_type: 'document', content_text: 'plano.pdf' },
+        { sender_type: 'customer', content_type: 'image', content_text: null },
+        { sender_type: 'customer', content_type: 'document', content_text: 'comprovante.pdf' },
+      ]),
+      'conv-1',
+    )
+    expect(out).toEqual([
+      { role: 'user', content: '[documento enviado] comprovante.pdf' },
+      { role: 'user', content: '[imagem enviada]' },
+    ])
+  })
+})
+
 // AG LABS: the messages a turn answers go last (16/12/2026).
 describe('buildReplyContext', () => {
   it('puts the triggering customer message after a reply stored later', async () => {
