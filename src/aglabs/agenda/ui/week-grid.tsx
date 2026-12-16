@@ -28,7 +28,7 @@ import type { Booking } from '@/aglabs/agenda/ui/types';
 // px per 30 minutes. A short day stretches to fill the screen; a long one
 // keeps the compact minimum (two lines of 11px text) and scrolls inside.
 const MIN_HALF = 30;
-const MAX_HALF = 64;
+const MAX_HALF = 80;
 const TIME_COL = 'w-14';
 const shortDays = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
 const dayMonth = new Intl.DateTimeFormat('pt-BR', {
@@ -120,6 +120,7 @@ export function WeekGrid({
     (_, i) => from + i * 30
   );
   const bodyRef = useRef<HTMLDivElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
   // Height left for the time grid between its top edge and the bottom of the
   // window (minus the legend). null until measured on the client.
   const [room, setRoom] = useState<number | null>(null);
@@ -138,11 +139,18 @@ export function WeekGrid({
       const box = scroller ?? (document.scrollingElement as HTMLElement);
       const boxTop = scroller ? box.getBoundingClientRect().top : 0;
       const bodyTop = body.getBoundingClientRect().top - boxTop + box.scrollTop;
-      // Everything under the grid (legend, card border, page padding) stays visible.
-      const below = box.scrollHeight - (bodyTop + body.offsetHeight);
-      setRoom(
-        Math.max(MIN_HALF * 8, box.clientHeight - bodyTop - Math.max(0, below))
-      );
+      // Keep the legend, the card border and the page padding in view. Measure
+      // them directly: the empty space under a short grid is not content.
+      const section = sectionRef.current;
+      const legend = section
+        ? section.getBoundingClientRect().bottom -
+          body.getBoundingClientRect().bottom
+        : 0;
+      const padding = scroller
+        ? parseFloat(getComputedStyle(scroller).paddingBottom) || 0
+        : 0;
+      const below = Math.max(0, legend) + Math.max(padding, 16);
+      setRoom(Math.max(MIN_HALF * 8, box.clientHeight - bodyTop - below));
     };
     measure();
     window.addEventListener('resize', measure);
@@ -177,6 +185,7 @@ export function WeekGrid({
 
   return (
     <section
+      ref={sectionRef}
       aria-label="Semana"
       className="border-border bg-card hidden overflow-hidden rounded-xl border md:block"
     >
