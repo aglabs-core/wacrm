@@ -29,7 +29,6 @@ import type { Booking } from '@/aglabs/agenda/ui/types';
 // keeps the compact minimum (two lines of 11px text) and scrolls inside.
 const MIN_HALF = 30;
 const MAX_HALF = 64;
-const BOTTOM_GAP = 16; // breathing room below the card
 const TIME_COL = 'w-14';
 const shortDays = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
 const dayMonth = new Intl.DateTimeFormat('pt-BR', {
@@ -121,7 +120,6 @@ export function WeekGrid({
     (_, i) => from + i * 30
   );
   const bodyRef = useRef<HTMLDivElement>(null);
-  const legendRef = useRef<HTMLDivElement>(null);
   // Height left for the time grid between its top edge and the bottom of the
   // window (minus the legend). null until measured on the client.
   const [room, setRoom] = useState<number | null>(null);
@@ -129,10 +127,21 @@ export function WeekGrid({
     const measure = () => {
       const body = bodyRef.current;
       if (!body) return;
-      const top = body.getBoundingClientRect().top + window.scrollY;
-      const legend = legendRef.current?.offsetHeight ?? 0;
+      // The dashboard scrolls inside its own container, not the window.
+      let scroller: HTMLElement | null = body.parentElement;
+      while (
+        scroller &&
+        !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)
+      ) {
+        scroller = scroller.parentElement;
+      }
+      const box = scroller ?? (document.scrollingElement as HTMLElement);
+      const boxTop = scroller ? box.getBoundingClientRect().top : 0;
+      const bodyTop = body.getBoundingClientRect().top - boxTop + box.scrollTop;
+      // Everything under the grid (legend, card border, page padding) stays visible.
+      const below = box.scrollHeight - (bodyTop + body.offsetHeight);
       setRoom(
-        Math.max(MIN_HALF * 8, window.innerHeight - top - legend - BOTTOM_GAP)
+        Math.max(MIN_HALF * 8, box.clientHeight - bodyTop - Math.max(0, below))
       );
     };
     measure();
@@ -352,10 +361,7 @@ export function WeekGrid({
           })}
         </div>
       </div>
-      <div
-        ref={legendRef}
-        className="border-border text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 border-t px-3 py-2 text-[11px]"
-      >
+      <div className="border-border text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 border-t px-3 py-2 text-[11px]">
         {ATTENDANCE.map((s) => (
           <span key={s} className="inline-flex items-center gap-1.5">
             <span
