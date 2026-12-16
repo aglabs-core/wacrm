@@ -3,7 +3,7 @@
 // AG LABS: desktop week of the Agenda as one time grid (hours down the
 // side, days across), like a calendar app. Cards are compact so the full
 // name fits, and their colour follows the appointment status.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ATTENDANCE, ATTENDANCE_LABEL } from '@/aglabs/agenda/attendance';
 import {
   addDays,
@@ -12,15 +12,30 @@ import {
   isoDay,
   type SchedulingPolicy,
 } from '@/aglabs/agenda/policy';
-import { label, minutesOf, place, StatusIcon } from '@/aglabs/agenda/ui/mobile-day';
-import { bookingTone, STATUS_DOT, statusOf } from '@/aglabs/agenda/ui/status-style';
+import {
+  label,
+  minutesOf,
+  place,
+  StatusIcon,
+} from '@/aglabs/agenda/ui/mobile-day';
+import {
+  bookingTone,
+  STATUS_DOT,
+  statusOf,
+} from '@/aglabs/agenda/ui/status-style';
 import type { Booking } from '@/aglabs/agenda/ui/types';
 
-const HALF = 30; // px per 30 minutes: two lines of 11px text
-const HOUR = HALF * 2;
+// px per 30 minutes. A short day stretches to fill the screen; a long one
+// keeps the compact minimum (two lines of 11px text) and scrolls inside.
+const MIN_HALF = 30;
+const MAX_HALF = 64;
 const TIME_COL = 'w-14';
 const shortDays = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
-const dayMonth = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'UTC' });
+const dayMonth = new Intl.DateTimeFormat('pt-BR', {
+  day: '2-digit',
+  month: '2-digit',
+  timeZone: 'UTC',
+});
 
 type Timed = { booking: Booking; from: number; to: number };
 
@@ -41,7 +56,10 @@ export function WeekGrid({
   onOpen: (booking: Booking) => void;
   onNew: (date: string, time?: string) => void;
 }) {
-  const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(start, i)), [start]);
+  const days = useMemo(
+    () => Array.from({ length: 7 }, (_, i) => addDays(start, i)),
+    [start]
+  );
   const { columns, from, to } = useMemo(() => {
     const columns = days.map((day) => {
       const lo = dayBoundary(day, timeZone);
@@ -57,7 +75,10 @@ export function WeekGrid({
           timed.push({
             booking: b,
             from: Math.max(0, Math.round((s - lo) / 60_000)),
-            to: Math.min(Math.round((hi - lo) / 60_000), Math.round((e - lo) / 60_000)),
+            to: Math.min(
+              Math.round((hi - lo) / 60_000),
+              Math.round((e - lo) / 60_000)
+            ),
           });
       }
       const shifts = (policy?.shifts ?? [])
@@ -66,7 +87,10 @@ export function WeekGrid({
       return { day, allDay, placed: place(timed), shifts };
     });
     const bounds = [
-      ...(policy?.shifts ?? []).flatMap((s) => [minutesOf(s.opens), minutesOf(s.closes)]),
+      ...(policy?.shifts ?? []).flatMap((s) => [
+        minutesOf(s.opens),
+        minutesOf(s.closes),
+      ]),
       ...columns.flatMap((c) => c.placed.flatMap((p) => [p.from, p.to])),
     ];
     let from = bounds.length ? Math.min(...bounds) : 8 * 60;
@@ -82,21 +106,84 @@ export function WeekGrid({
   useEffect(() => {
     if (todayIndex < 0) return;
     const day = days[todayIndex];
-    const tick = () => setNow(Math.round((Date.now() - dayBoundary(day, timeZone)) / 60_000));
+    const tick = () =>
+      setNow(Math.round((Date.now() - dayBoundary(day, timeZone)) / 60_000));
     tick();
     const id = setInterval(tick, 60_000);
     return () => clearInterval(id);
   }, [days, todayIndex, timeZone]);
 
   const step = policy?.stepMinutes ?? 30;
-  const halves = Array.from({ length: (to - from) / 30 }, (_, i) => from + i * 30);
-  const y = (m: number) => ((m - from) / 60) * HOUR;
   const hasAllDay = columns.some((c) => c.allDay.length > 0);
+  const halves = Array.from(
+    { length: (to - from) / 30 },
+    (_, i) => from + i * 30
+  );
+  const bodyRef = useRef<HTMLDivElement>(null);
+  // Height left for the time grid between its top edge and the bottom of the
+  // window (minus the legend). null until measured on the client.
+  const [room, setRoom] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const body = bodyRef.current;
+      if (!body) return;
+      // The dashboard scrolls inside its own container, not the window.
+      let scroller: HTMLElement | null = body.parentElement;
+      while (
+        scroller &&
+        !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)
+      ) {
+        scroller = scroller.parentElement;
+      }
+      const box = scroller ?? (document.scrollingElement as HTMLElement);
+      const boxTop = scroller ? box.getBoundingClientRect().top : 0;
+      const bodyTop = body.getBoundingClientRect().top - boxTop + box.scrollTop;
+      // Everything under the grid (legend, card border, page padding) stays visible.
+      const below = box.scrollHeight - (bodyTop + body.offsetHeight);
+      setRoom(
+        Math.max(MIN_HALF * 8, box.clientHeight - bodyTop - Math.max(0, below))
+      );
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [hasAllDay, halves.length]);
+  const half =
+    room === null
+      ? MIN_HALF
+      : Math.min(
+          MAX_HALF,
+          Math.max(MIN_HALF, Math.floor(room / Math.max(1, halves.length)))
+        );
+  const gridHeight = halves.length * half;
+  const scrolls = room !== null && gridHeight > room;
+  const y = (m: number) => ((m - from) / 30) * half;
+  // When the day scrolls, start near the current time (or the first booking).
+  const scrolledFor = useRef<string | null>(null);
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!body || !scrolls) return;
+    const key = `${start}:${from}:${to}`;
+    if (scrolledFor.current === key) return;
+    scrolledFor.current = key;
+    const first = Math.min(
+      ...columns.flatMap((c) => c.placed.map((p) => p.from)),
+      to
+    );
+    const target =
+      now !== null && now > from && now < to ? now - 60 : first - 30;
+    body.scrollTop = Math.max(0, y(target));
+  });
 
   return (
-    <section aria-label="Semana" className="hidden overflow-hidden rounded-xl border border-border bg-card md:block">
+    <section
+      aria-label="Semana"
+      className="border-border bg-card hidden overflow-hidden rounded-xl border md:block"
+    >
       {/* Day header */}
-      <div className="flex border-b border-border">
+      <div
+        className={`border-border flex border-b ${scrolls ? '[scrollbar-gutter:stable] overflow-hidden' : ''}`}
+      >
         <div className={`${TIME_COL} shrink-0`} />
         {columns.map(({ day }, i) => {
           const isToday = i === todayIndex;
@@ -104,12 +191,22 @@ export function WeekGrid({
             <div
               key={day}
               aria-current={isToday ? 'date' : undefined}
-              className="flex min-w-0 flex-1 items-center justify-center gap-1.5 border-l border-border py-1.5 text-xs"
+              className="border-border flex min-w-0 flex-1 items-center justify-center gap-1.5 border-l py-1.5 text-xs"
             >
-              <span className={isToday ? 'font-semibold text-primary' : 'text-muted-foreground'}>{shortDays[i]}</span>
+              <span
+                className={
+                  isToday
+                    ? 'text-primary font-semibold'
+                    : 'text-muted-foreground'
+                }
+              >
+                {shortDays[i]}
+              </span>
               <span
                 className={`rounded-full px-1.5 py-0.5 tabular-nums ${
-                  isToday ? 'bg-primary font-semibold text-primary-foreground' : 'font-medium text-foreground'
+                  isToday
+                    ? 'bg-primary text-primary-foreground font-semibold'
+                    : 'text-foreground font-medium'
                 }`}
               >
                 {dayMonth.format(day)}
@@ -119,14 +216,24 @@ export function WeekGrid({
         })}
       </div>
       {hasAllDay && (
-        <div className="flex border-b border-border">
-          <span className={`${TIME_COL} shrink-0 px-1 py-1 text-center text-[10px] leading-tight text-muted-foreground uppercase`}>
+        <div
+          className={`border-border flex border-b ${scrolls ? '[scrollbar-gutter:stable] overflow-hidden' : ''}`}
+        >
+          <span
+            className={`${TIME_COL} text-muted-foreground shrink-0 px-1 py-1 text-center text-[10px] leading-tight uppercase`}
+          >
             Dia todo
           </span>
           {columns.map(({ day, allDay }) => (
-            <div key={day} className="flex min-w-0 flex-1 flex-col gap-0.5 border-l border-border p-0.5">
+            <div
+              key={day}
+              className="border-border flex min-w-0 flex-1 flex-col gap-0.5 border-l p-0.5"
+            >
               {allDay.map((b) => (
-                <p key={b.id} className="truncate rounded border-l-2 border-muted-foreground/40 bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                <p
+                  key={b.id}
+                  className="border-muted-foreground/40 bg-muted text-muted-foreground truncate rounded border-l-2 px-1.5 py-0.5 text-[11px]"
+                >
                   {b.title ?? 'Ocupado'}
                 </p>
               ))}
@@ -135,90 +242,132 @@ export function WeekGrid({
         </div>
       )}
       {/* Time grid */}
-      <div className="relative flex" style={{ height: halves.length * HALF }}>
-        <div className={`${TIME_COL} relative shrink-0`}>
-          {halves.map((m) =>
-            m % 60 === 0 ? (
-              <span
-                key={m}
-                className="absolute inset-x-0 pt-1 text-center text-xs font-semibold text-foreground/80 tabular-nums"
-                style={{ top: y(m) }}
-              >
-                {label(m)}
-              </span>
-            ) : null
-          )}
-        </div>
-        {columns.map(({ day, placed, shifts }, i) => {
-          const date = civilKey(day);
-          return (
-            <div key={day} className={`relative min-w-0 flex-1 border-l border-border ${policy ? 'bg-muted/40' : ''}`}>
-              {shifts.map(([o, c]) => (
-                <div
-                  key={o}
-                  aria-hidden="true"
-                  className="absolute inset-x-0 bg-card"
-                  style={{ top: y(Math.max(o, from)), height: y(Math.min(c, to)) - y(Math.max(o, from)) }}
-                />
-              ))}
-              {halves.map((m) => (
-                <button
+      <div
+        ref={bodyRef}
+        className={
+          scrolls
+            ? '[scrollbar-gutter:stable] overflow-y-auto overscroll-contain'
+            : ''
+        }
+        style={scrolls && room !== null ? { maxHeight: room } : undefined}
+      >
+        <div className="relative flex" style={{ height: gridHeight }}>
+          <div className={`${TIME_COL} relative shrink-0`}>
+            {halves.map((m) =>
+              m % 60 === 0 ? (
+                <span
                   key={m}
-                  type="button"
-                  tabIndex={-1}
-                  aria-hidden="true"
-                  title={`Agendar ${label(m)}`}
-                  className={`absolute inset-x-0 hover:bg-primary/5 ${
-                    m % 60 === 0 ? 'border-t border-border' : 'border-t border-dashed border-border/60'
-                  }`}
-                  style={{ top: y(m), height: HALF }}
-                  onClick={() => onNew(date, label(Math.floor(m / step) * step))}
-                />
-              ))}
-              {placed.map(({ booking, from: s, to: e, column, columns: lanes }) => {
-                const name = booking.contact?.name || booking.title || 'Agendamento';
-                const status = statusOf(booking);
-                const height = Math.max(HALF - 2, y(e) - y(s) - 2);
-                const struck = status === 'cancelled' ? 'line-through decoration-1' : '';
-                return (
-                  <button
-                    key={booking.id}
-                    type="button"
-                    onClick={() => onOpen(booking)}
-                    title={`${name} · ${label(s)}–${label(e)} · ${ATTENDANCE_LABEL[status]}`}
-                    className={`absolute z-[1] overflow-hidden rounded-md border-l-[3px] px-1.5 py-0.5 text-left leading-[13px] transition-[filter] hover:brightness-95 dark:hover:brightness-125 ${bookingTone(booking)}`}
+                  className="text-foreground/80 absolute inset-x-0 pt-1 text-center text-xs font-semibold tabular-nums"
+                  style={{ top: y(m) }}
+                >
+                  {label(m)}
+                </span>
+              ) : null
+            )}
+          </div>
+          {columns.map(({ day, placed, shifts }, i) => {
+            const date = civilKey(day);
+            return (
+              <div
+                key={day}
+                className={`border-border relative min-w-0 flex-1 border-l ${policy ? 'bg-muted/40' : ''}`}
+              >
+                {shifts.map(([o, c]) => (
+                  <div
+                    key={o}
+                    aria-hidden="true"
+                    className="bg-card absolute inset-x-0"
                     style={{
-                      top: y(s) + 1,
-                      height,
-                      left: `calc(${(column / lanes) * 100}% + 2px)`,
-                      width: `calc(${100 / lanes}% - 4px)`,
+                      top: y(Math.max(o, from)),
+                      height: y(Math.min(c, to)) - y(Math.max(o, from)),
                     }}
-                  >
-                    <span className="flex items-center justify-between gap-1">
-                      <span className={`truncate text-[11px] font-semibold ${struck}`}>{name}</span>
-                      <StatusIcon booking={booking} />
-                    </span>
-                    <span className={`block truncate text-[10px] opacity-75 tabular-nums ${struck}`}>
-                      {label(s)} – {label(e)}
-                      {booking.title && booking.contact?.name ? ` · ${booking.title}` : ''}
-                    </span>
-                  </button>
-                );
-              })}
-              {i === todayIndex && now !== null && now >= from && now <= to && (
-                <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 z-[2]" style={{ top: y(now) }}>
-                  <span className="absolute -top-[4px] -left-[4px] size-2 rounded-full bg-red-500" />
-                  <div className="border-t-2 border-red-500" />
-                </div>
-              )}
-            </div>
-          );
-        })}
+                  />
+                ))}
+                {halves.map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    tabIndex={-1}
+                    aria-hidden="true"
+                    title={`Agendar ${label(m)}`}
+                    className={`hover:bg-primary/5 absolute inset-x-0 ${
+                      m % 60 === 0
+                        ? 'border-border border-t'
+                        : 'border-border/60 border-t border-dashed'
+                    }`}
+                    style={{ top: y(m), height: half }}
+                    onClick={() =>
+                      onNew(date, label(Math.floor(m / step) * step))
+                    }
+                  />
+                ))}
+                {placed.map(
+                  ({ booking, from: s, to: e, column, columns: lanes }) => {
+                    const name =
+                      booking.contact?.name || booking.title || 'Agendamento';
+                    const status = statusOf(booking);
+                    const height = Math.max(MIN_HALF - 2, y(e) - y(s) - 2);
+                    const struck =
+                      status === 'cancelled' ? 'line-through decoration-1' : '';
+                    return (
+                      <button
+                        key={booking.id}
+                        type="button"
+                        onClick={() => onOpen(booking)}
+                        title={`${name} · ${label(s)}–${label(e)} · ${ATTENDANCE_LABEL[status]}`}
+                        className={`absolute z-[1] overflow-hidden rounded-md border-l-[3px] px-1.5 py-0.5 text-left leading-[13px] transition-[filter] hover:brightness-95 dark:hover:brightness-125 ${bookingTone(booking)}`}
+                        style={{
+                          top: y(s) + 1,
+                          height,
+                          left: `calc(${(column / lanes) * 100}% + 2px)`,
+                          width: `calc(${100 / lanes}% - 4px)`,
+                        }}
+                      >
+                        <span className="flex items-center justify-between gap-1">
+                          <span
+                            className={`truncate text-[11px] font-semibold ${struck}`}
+                          >
+                            {name}
+                          </span>
+                          <StatusIcon booking={booking} />
+                        </span>
+                        <span
+                          className={`block truncate text-[10px] tabular-nums opacity-75 ${struck}`}
+                        >
+                          {label(s)} – {label(e)}
+                          {booking.title && booking.contact?.name
+                            ? ` · ${booking.title}`
+                            : ''}
+                        </span>
+                      </button>
+                    );
+                  }
+                )}
+                {i === todayIndex &&
+                  now !== null &&
+                  now >= from &&
+                  now <= to && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-0 z-[2]"
+                      style={{ top: y(now) }}
+                    >
+                      <span className="absolute -top-[4px] -left-[4px] size-2 rounded-full bg-red-500" />
+                      <div className="border-t-2 border-red-500" />
+                    </div>
+                  )}
+              </div>
+            );
+          })}
+        </div>
       </div>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-3 py-2 text-[11px] text-muted-foreground">
+      <div className="border-border text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 border-t px-3 py-2 text-[11px]">
         {ATTENDANCE.map((s) => (
           <span key={s} className="inline-flex items-center gap-1.5">
-            <span aria-hidden="true" className={`size-2 rounded-full ${STATUS_DOT[s]}`} />
+            <span
+              aria-hidden="true"
+              className={`size-2 rounded-full ${STATUS_DOT[s]}`}
+            />
             {ATTENDANCE_LABEL[s]}
           </span>
         ))}
