@@ -52,6 +52,10 @@ export const AGENDA_TOOLS = [
           maxLength: 500,
           description: 'Resumo para a equipe: modalidade (presencial ou online), objetivo e outros dados combinados.',
         },
+        nascimento: {
+          type: 'string',
+          description: 'Data de nascimento do cliente (AAAA-MM-DD), só se ele informou. Opcional.',
+        },
         profissional,
       },
       required: ['conversa', 'data', 'hora'],
@@ -60,7 +64,7 @@ export const AGENDA_TOOLS = [
   },
   {
     name: 'agenda_meus_agendamentos',
-    description: 'Lista os agendamentos futuros do cliente desta conversa, com os códigos.',
+    description: 'Lista os agendamentos futuros do cliente desta conversa, com os códigos e o status (Marcado ou Confirmou).',
     inputSchema: {
       type: 'object',
       properties: { conversa },
@@ -79,8 +83,20 @@ export const AGENDA_TOOLS = [
     },
   },
   {
+    name: 'agenda_confirmar',
+    description:
+      'Registra que o cliente confirmou que vai comparecer ao agendamento (status Confirmou). Use quando ele confirmar presença, por exemplo ao responder um lembrete.',
+    inputSchema: {
+      type: 'object',
+      properties: { conversa, agendamento },
+      required: ['conversa', 'agendamento'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'agenda_desmarcar',
-    description: 'Desmarca um agendamento do cliente desta conversa.',
+    description:
+      'Desmarca um agendamento do cliente desta conversa: fica com o status Cancelou na Agenda e o horário volta a ficar livre.',
     inputSchema: {
       type: 'object',
       properties: { conversa, agendamento },

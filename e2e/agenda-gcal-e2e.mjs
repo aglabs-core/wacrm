@@ -21,8 +21,8 @@ try {
     const left = page.getByRole('button', { name: /teste fictício/ });
     if (!(await left.count())) break;
     await left.first().click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Desmarcar', exact: true }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Desmarcar', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Excluir', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Excluir', exact: true }).click();
     await page.getByRole('dialog').waitFor({ state: 'detached', timeout: 20_000 });
     await page.waitForTimeout(1500);
   }
@@ -90,8 +90,8 @@ try {
   await m.waitForTimeout(900);
   await m.screenshot({ path: `${out}/6-celular-agendamento.png` });
   // Cancel from the phone
-  await m.getByRole('dialog').getByRole('button', { name: 'Desmarcar', exact: true }).click();
-  await m.getByRole('dialog').getByRole('button', { name: 'Desmarcar', exact: true }).click();
+  await m.getByRole('dialog').getByRole('button', { name: 'Excluir', exact: true }).click();
+  await m.getByRole('dialog').getByRole('button', { name: 'Excluir', exact: true }).click();
   await m.getByText('Agendamento cancelado.').waitFor({ timeout: 20_000 });
   log('cancelled');
   await mobile.close();

@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   from: vi.fn(),
   eq: vi.fn(),
   is: vi.fn(),
+  or: vi.fn(),
   gt: vi.fn(),
   lt: vi.fn(),
   update: vi.fn(),
@@ -57,6 +58,7 @@ describe('Agenda authorization and persistence boundary', () => {
       'order',
       'eq',
       'is',
+      'or',
       'gt',
       'lt',
       'update',
@@ -155,7 +157,8 @@ describe('Agenda authorization and persistence boundary', () => {
       ['account_id', 'own-tenant'],
       ['professional_id', professional],
     ]);
-    expect(mocks.is).toHaveBeenCalledWith('cancelled_at', null);
+    // Removed bookings stay out; cancelled ones (status Cancelou) stay visible.
+    expect(mocks.or).toHaveBeenCalledWith('cancelled_at.is.null,attendance_status.eq.cancelled');
     expect(mocks.gt).toHaveBeenCalledWith(
       'ends_at',
       '2026-12-07T03:00:00.000Z'

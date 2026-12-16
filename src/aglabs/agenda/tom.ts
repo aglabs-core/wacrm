@@ -5,6 +5,7 @@
 // remarque os clientes"): one message card per client; the managed agent
 // (Bia) then reschedules when they answer, seeing what was sent. Recognises
 // only explicit reads and that one request. Server only.
+import { ATTENDANCE_LABEL, isAttendance } from './attendance';
 import type { AccountContext } from '@/lib/auth/account';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { canUseModule } from '@/aglabs/modules/account-modules';
@@ -138,6 +139,7 @@ type Row = {
   professional_id: string;
   contact_id: string | null;
   contact: { name: string | null; phone: string | null } | null;
+  attendance_status?: string | null;
 };
 
 type Pro = { id: string; display_name: string; scheduling_policy: unknown };
@@ -156,7 +158,12 @@ function line(row: Row, zone: string, names: Map<string, string> | null) {
       ? `Ocupado${row.title ? ` (${row.title})` : ''}`
       : row.contact?.name || row.contact?.phone || row.title || 'Cliente';
   const pro = names ? ` · ${names.get(row.professional_id) ?? ''}` : '';
-  return { day: start.date, time: start.time, text: `- ${start.time}–${end.time} ${who}${pro}` };
+  // Only the statuses that say something new; Marcado is the default.
+  const status =
+    row.kind !== 'block' && isAttendance(row.attendance_status) && row.attendance_status !== 'scheduled'
+      ? ` (${ATTENDANCE_LABEL[row.attendance_status]})`
+      : '';
+  return { day: start.date, time: start.time, text: `- ${start.time}–${end.time} ${who}${status}${pro}` };
 }
 
 function inPeriod(row: Row, zone: string, period: Period | undefined) {
@@ -208,7 +215,7 @@ async function agendaContext(account: AccountContext): Promise<AgendaContext | s
 async function reservations(ctx: AgendaContext, account: AccountContext, from: number, to: number) {
   const result = await ctx.db
     .from('aglabs_agenda_reservations')
-    .select('starts_at,ends_at,kind,title,professional_id,contact_id,contact:contacts(name,phone)')
+    .select('starts_at,ends_at,kind,title,professional_id,contact_id,attendance_status,contact:contacts(name,phone)')
     .eq('account_id', account.accountId)
     .in('professional_id', ctx.pros.map((p) => p.id))
     .is('cancelled_at', null)

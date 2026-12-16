@@ -11,7 +11,7 @@ import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { boundedJson } from '@/aglabs/agenda/http';
 import { runGoogleSync } from '@/aglabs/agenda/google/sync';
 import { loadAttendant } from '@/aglabs/attendant/config';
-import { ToolError, book, cancel, listFreeSlots, myBookings, reschedule } from '@/aglabs/attendant/agenda-tools';
+import { ToolError, book, cancel, confirm, listFreeSlots, myBookings, reschedule } from '@/aglabs/attendant/agenda-tools';
 import { ATTENDANT_SCOPE, MODULE_TOOLS } from '@/aglabs/attendant/mcp-tools';
 import { customerOrders, registerOrder, requestChange } from '@/aglabs/attendant/orders-tools';
 
@@ -92,7 +92,9 @@ export async function POST(request: Request) {
                   ? await book(ctx, args)
                   : name === 'agenda_remarcar'
                     ? await reschedule(ctx, args)
-                    : await cancel(ctx, args);
+                    : name === 'agenda_confirmar'
+                      ? await confirm(ctx, args)
+                      : await cancel(ctx, args);
               text = out.text;
               changed = out.professionalId;
             }
