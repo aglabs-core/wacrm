@@ -97,6 +97,11 @@ function SettingsPageInner() {
         </p>
       </div>
 
+      {process.env.NEXT_PUBLIC_TOM_BILLING === '1' && (
+        <a href="/plano" className="mt-4 inline-flex rounded-lg border px-4 py-2 text-sm font-medium">
+          Plano da empresa →
+        </a>
+      )}
       <div className="mt-6 grid gap-6 lg:grid-cols-[236px_minmax(0,1fr)] lg:items-start">
         <SettingsRail active={section} onSelect={go} hints={hints} />
         <div className="min-w-0">{panel[section]}</div>

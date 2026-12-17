@@ -7,8 +7,9 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { availableSlots, type Interval } from '@/aglabs/agenda/availability';
 import { addDays, civilDate, civilKey, dateInZone, isoDay, parsePolicy, type SchedulingPolicy } from '@/aglabs/agenda/policy';
 import { localInstant, localParts } from '@/aglabs/agenda/time';
-import { ATTENDANCE_LABEL, birthDate, isAttendance } from '@/aglabs/agenda/attendance';
+import { birthDate } from '@/aglabs/agenda/attendance';
 import type { Attendant } from './config';
+import { customerBookings, describeInstant as describe, linkBookings, nameWords, openBookings, sameName, zoneOf } from './bookings';
 import { verifyRef } from './ref';
 
 const MINUTE = 60_000;
@@ -22,7 +23,16 @@ export class ToolError extends Error {}
 
 export type Ctx = { db: SupabaseClient; attendant: Attendant; now: number };
 type Professional = { id: string; name: string; policy: SchedulingPolicy };
-type Booking = { id: string; starts_at: string; ends_at: string; title: string | null; note: string | null };
+type Booking = {
+  id: string;
+  professional_id: string;
+  starts_at: string;
+  ends_at: string;
+  title: string | null;
+  note: string | null;
+  source: string | null;
+  attendance_status: string | null;
+};
 
 function str(value: unknown, max: number): string | null {
   if (typeof value !== 'string') return null;
@@ -152,13 +162,6 @@ async function freeSlots(ctx: Ctx, prof: Professional, firstDay: number, days: n
   }).filter((s) => s.start >= earliest);
 }
 
-function describe(ms: number, timeZone: string) {
-  const { date, time } = localParts(ms, timeZone);
-  const day = civilDate(date);
-  const weekday = day === null ? '' : `${weekdays[isoDay(day) - 1]}, `;
-  return `${weekday}${date.slice(8, 10)}/${date.slice(5, 7)}/${date.slice(0, 4)} às ${time}`;
-}
-
 function parseDay(value: unknown, fallback: number) {
   if (value === undefined || value === null || value === '') return fallback;
   const day = typeof value === 'string' ? civilDate(value.trim()) : null;
@@ -283,7 +286,7 @@ async function ownBooking(ctx: Ctx, contactId: string, id: unknown) {
   if (!bookingId || !UUID.test(bookingId)) throw new ToolError('Informe o código do agendamento.');
   const { data, error } = await ctx.db
     .from('aglabs_agenda_reservations')
-    .select('id,professional_id,starts_at,ends_at,title,note,kind,cancelled_at')
+    .select('id,professional_id,starts_at,ends_at,title,note,kind,source,attendance_status,cancelled_at')
     .eq('account_id', ctx.attendant.accountId)
     .eq('id', bookingId)
     .eq('contact_id', contactId)
@@ -291,49 +294,68 @@ async function ownBooking(ctx: Ctx, contactId: string, id: unknown) {
   if (error) throw error;
   if (!data || data.kind !== 'booking' || data.cancelled_at)
     throw new ToolError('Agendamento não encontrado para este cliente.');
-  return data as Booking & { professional_id: string };
+  return data as Booking;
 }
 
 function withinNotice(ctx: Ctx, startsAt: string) {
   return Date.parse(startsAt) < ctx.now + ctx.attendant.agendaNoticeHours * 60 * MINUTE;
 }
 
+/**
+ * An appointment that came from Google was made in another system, which does
+ * not hear about changes made here: moving or cancelling it only on our side
+ * would leave the two Agendas disagreeing. The team changes it there.
+ */
+function refuseExternal(current: Booking) {
+  if (current.source === 'google')
+    throw new ToolError(
+      'Esse agendamento foi feito em outro sistema da empresa e só a equipe pode mudar ou cancelar. Anote o que o cliente prefere e passe para a equipe.'
+    );
+}
+
 export async function myBookings(ctx: Ctx, args: Record<string, unknown>) {
   const conv = await conversation(ctx, args.conversa);
-  const { data, error } = await ctx.db
-    .from('aglabs_agenda_reservations')
-    .select('id,professional_id,starts_at,attendance_status')
-    .eq('account_id', ctx.attendant.accountId)
-    .eq('contact_id', conv.contactId)
-    .eq('kind', 'booking')
-    .is('cancelled_at', null)
-    .gt('ends_at', new Date(ctx.now).toISOString())
-    .order('starts_at')
-    .limit(10);
-  if (error) throw error;
-  if (!data?.length) return 'Este cliente não tem agendamentos futuros.';
-  const ids = [...new Set(data.map((r) => r.professional_id as string))];
-  const profs = await ctx.db
-    .from('aglabs_agenda_professionals')
-    .select('id,display_name,scheduling_policy')
-    .eq('account_id', ctx.attendant.accountId)
-    .in('id', ids);
-  if (profs.error) throw profs.error;
-  const byId = new Map((profs.data ?? []).map((p) => [p.id as string, p]));
-  return [
-    'Agendamentos futuros deste cliente:',
-    ...data.map((r) => {
-      const p = byId.get(r.professional_id as string);
-      const tz = parsePolicy(p?.scheduling_policy)?.timeZone ?? 'America/Sao_Paulo';
-      const status = isAttendance(r.attendance_status) ? ATTENDANCE_LABEL[r.attendance_status] : 'Marcado';
-      return `- ${describe(Date.parse(r.starts_at as string), tz)} com ${p?.display_name ?? 'profissional'} · ${status} (código ${r.id})`;
-    }),
-  ].join('\n');
+  const lines = await customerBookings(ctx.db, {
+    accountId: ctx.attendant.accountId,
+    contactId: conv.contactId,
+    now: ctx.now,
+  });
+  if (!lines.length)
+    return 'Nenhum agendamento de hoje em diante está ligado a este cliente. Se ele disser que tem um, use agenda_localizar com o nome completo e o dia.';
+  return ['Agendamentos deste cliente, de hoje em diante:', ...lines.map((l) => `- ${l}`)].join('\n');
+}
+
+/**
+ * Find the customer's appointment by full name and day when no reminder in
+ * the conversation identified it. One exact match or nothing: the answer
+ * never says who else is on the Agenda.
+ */
+export async function findBooking(ctx: Ctx, args: Record<string, unknown>) {
+  const conv = await conversation(ctx, args.conversa);
+  const name = str(args.nome, 120);
+  if (!name || nameWords(name).length < 2)
+    throw new ToolError('Informe nome e sobrenome da pessoa atendida. Se ainda não sabe, pergunte uma única vez.');
+  const day = typeof args.data === 'string' ? civilDate(args.data.trim()) : null;
+  if (day === null) throw new ToolError('Informe o dia do agendamento (AAAA-MM-DD).');
+  const { accountId } = ctx.attendant;
+  const mine = () => customerBookings(ctx.db, { accountId, contactId: conv.contactId, now: ctx.now });
+  const { open } = await openBookings(ctx.db, accountId, ctx.now);
+  const found = open.filter((b) => b.date === civilKey(day) && sameName(name, b.title));
+  if (found.length === 1) await linkBookings(ctx.db, accountId, conv.contactId, [found[0].id]);
+  const lines = await mine();
+  const [y, m, d] = civilKey(day).split('-');
+  const onDay = lines.filter((l) => l.includes(`${d}/${m}/${y}`));
+  if (!onDay.length)
+    throw new ToolError(
+      'Não localizei um agendamento com esse nome e dia. Não pergunte de novo nem diga que ele não tem horário: agradeça e passe para a equipe conferir.'
+    );
+  return ['Agendamento localizado e ligado a este cliente:', ...onDay.map((l) => `- ${l}`)].join('\n');
 }
 
 export async function reschedule(ctx: Ctx, args: Record<string, unknown>) {
   const conv = await conversation(ctx, args.conversa);
   const current = await ownBooking(ctx, conv.contactId, args.agendamento);
+  refuseExternal(current);
   if (withinNotice(ctx, current.starts_at))
     throw new ToolError(`Fora do prazo para remarcar por aqui.${noticeText(ctx)} Passe para a equipe.`);
   const prof = await professional(ctx, current.professional_id);
@@ -362,7 +384,7 @@ export async function reschedule(ctx: Ctx, args: Record<string, unknown>) {
   };
 }
 
-async function setStatus(ctx: Ctx, id: string, status: 'confirmed' | 'cancelled') {
+async function setStatus(ctx: Ctx, id: string, status: 'confirmed' | 'present' | 'cancelled') {
   const { data, error } = await ctx.db.rpc('aglabs_agenda_set_status_internal', {
     p_account_id: ctx.attendant.accountId,
     p_reservation: id,
@@ -372,12 +394,18 @@ async function setStatus(ctx: Ctx, id: string, status: 'confirmed' | 'cancelled'
   return (data as { status: string }).status === 'updated';
 }
 
+const ABSENT = 'A equipe já marcou Ausente nesse agendamento. Passe para a equipe.';
+
 /** The customer confirmed they will attend: status Confirmou. */
 export async function confirm(ctx: Ctx, args: Record<string, unknown>) {
   const conv = await conversation(ctx, args.conversa);
   const current = await ownBooking(ctx, conv.contactId, args.agendamento);
   if (Date.parse(current.ends_at) <= ctx.now)
     throw new ToolError('Esse agendamento já passou. Passe para a equipe.');
+  // The team already recorded what happened: a late "confirmado" never undoes it.
+  if (current.attendance_status === 'absent') throw new ToolError(ABSENT);
+  if (current.attendance_status === 'present')
+    return { professionalId: current.professional_id, text: `A chegada já está registrada (status Presente). Código: ${current.id}` };
   if (!(await setStatus(ctx, current.id, 'confirmed')))
     throw new ToolError('Não consegui confirmar. Passe para a equipe.');
   return {
@@ -386,10 +414,36 @@ export async function confirm(ctx: Ctx, args: Record<string, unknown>) {
   };
 }
 
+/** The customer says they arrived: status Presente, only on the day itself. */
+export async function arrive(ctx: Ctx, args: Record<string, unknown>) {
+  const conv = await conversation(ctx, args.conversa);
+  const current = await ownBooking(ctx, conv.contactId, args.agendamento);
+  const { data: prof, error } = await ctx.db
+    .from('aglabs_agenda_professionals')
+    .select('scheduling_policy')
+    .eq('account_id', ctx.attendant.accountId)
+    .eq('id', current.professional_id)
+    .maybeSingle();
+  if (error) throw error;
+  const zone = zoneOf(prof);
+  if (dateInZone(Date.parse(current.starts_at), zone) !== dateInZone(ctx.now, zone))
+    throw new ToolError(
+      `Esse agendamento não é de hoje (${describe(Date.parse(current.starts_at), zone)}). Confira o dia com o cliente ou passe para a equipe.`
+    );
+  if (current.attendance_status === 'absent') throw new ToolError(ABSENT);
+  if (current.attendance_status !== 'present' && !(await setStatus(ctx, current.id, 'present')))
+    throw new ToolError('Não consegui registrar a chegada. Passe para a equipe.');
+  return {
+    professionalId: current.professional_id,
+    text: `Chegada registrada (status Presente). Código: ${current.id}`,
+  };
+}
+
 /** Cancel: stays on the Agenda as Cancelou and frees the slot. */
 export async function cancel(ctx: Ctx, args: Record<string, unknown>) {
   const conv = await conversation(ctx, args.conversa);
   const current = await ownBooking(ctx, conv.contactId, args.agendamento);
+  refuseExternal(current);
   if (withinNotice(ctx, current.starts_at))
     throw new ToolError(`Fora do prazo para desmarcar por aqui.${noticeText(ctx)} Passe para a equipe.`);
   if (!(await setStatus(ctx, current.id, 'cancelled')))

@@ -1,3 +1,4 @@
+import { aiAllowed } from '@/aglabs/billing/ledger'
 // AG LABS: the assistant (#38). Answers questions about the CRM and the
 // account's data, and proposes cards (quick replies, templates,
 // automations, flows, notes, stage moves, contacts, deals). It never writes here: cards go
@@ -172,6 +173,7 @@ export async function POST(request: Request) {
   try {
     const account = await requireRole('viewer')
     const { supabase, accountId, userId, role } = account
+    if (!aiAllowed(accountId)) return Response.json({ error: 'Ative o CRM + Tom em Configurações → Plano da empresa.' }, {status:403})
 
     const userLimit = checkRateLimit(`aglabs-assistant:${userId}`, RATE_LIMITS.aiDraft)
     if (!userLimit.success) return rateLimitResponse(userLimit)

@@ -93,6 +93,24 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(self.run_tool("agenda_meus_agendamentos"), plugin.UNAVAILABLE)
         self.assertEqual(_Handler.calls, plugin._ATTEMPTS)
 
+    def test_confirming_again_is_safe_so_it_retries(self):
+        _Handler.statuses = [502]
+        self.assertEqual(self.run_tool("agenda_confirmar"), "ok")
+        self.assertEqual(_Handler.calls, 2)
+
+    def test_dates_without_agenda_are_refused_before_the_crm(self):
+        import asyncio
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "agenda-bloqueios.json")
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump({"bloqueios": [{"inicio": "2026-12-23", "fim": "2027-01-15"}]}, fh)
+            with mock.patch.object(plugin, "_BLOCKS_FILE", path):
+                book = plugin._make_handler("agenda_marcar")
+                asyncio.run(book({"conversa": "c.x", "data": "2026-12-24", "hora": "10:00"}))
+                self.assertEqual(_Handler.calls, 0)
+                self.assertEqual(asyncio.run(book({"conversa": "c.x", "data": "2026-12-22", "hora": "10:00"})), "ok")
+
 
 if __name__ == "__main__":
     unittest.main()

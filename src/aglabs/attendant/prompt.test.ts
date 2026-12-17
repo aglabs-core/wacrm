@@ -58,5 +58,18 @@ describe('attendant context', () => {
   it('says nothing about the team when nobody wrote', () => {
     expect(buildAttendantContext({ ...base, modules: [], teamMessages: [] })).not.toMatch(/equipe conversaram/);
   });
-});
 
+  it('lists the customer appointments and how to keep their status', () => {
+    const text = buildAttendantContext({ ...base, modules: ['agenda'], bookings: ['quinta, 17/12/2026 às 15:00 · Marcado (código x)'] });
+    expect(text).toContain('  • quinta, 17/12/2026 às 15:00 · Marcado (código x)');
+    expect(text).toMatch(/agenda_confirmar.*agenda_chegou/);
+    expect(text).toMatch(/uma única vez/);
+    expect(text).not.toContain('Nenhum agendamento está ligado');
+  });
+
+  it('does not let the agent say there is no appointment when none is linked', () => {
+    expect(buildAttendantContext({ ...base, modules: ['agenda'], bookings: [] })).toMatch(/não diga que ele não tem horário/);
+    expect(buildAttendantContext({ ...base, modules: ['agenda'], bookings: null })).not.toContain('Nenhum agendamento está ligado');
+    expect(buildAttendantContext({ ...base, modules: [], bookings: [] })).not.toContain('agenda_');
+  });
+});

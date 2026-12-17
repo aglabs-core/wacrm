@@ -11,11 +11,20 @@ import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { boundedJson } from '@/aglabs/agenda/http';
 import { runGoogleSync } from '@/aglabs/agenda/google/sync';
 import { loadAttendant } from '@/aglabs/attendant/config';
-import { ToolError, book, cancel, confirm, listFreeSlots, myBookings, reschedule } from '@/aglabs/attendant/agenda-tools';
+import { ToolError, arrive, book, cancel, confirm, findBooking, listFreeSlots, myBookings, reschedule } from '@/aglabs/attendant/agenda-tools';
 import { ATTENDANT_SCOPE, MODULE_TOOLS } from '@/aglabs/attendant/mcp-tools';
 import { customerOrders, registerOrder, requestChange } from '@/aglabs/attendant/orders-tools';
 
 export const dynamic = 'force-dynamic';
+
+/** Tools that change the Agenda. Each one by name: an unknown tool changes nothing. */
+const CHANGES: Record<string, typeof book> = {
+  agenda_marcar: book,
+  agenda_remarcar: reschedule,
+  agenda_confirmar: confirm,
+  agenda_chegou: arrive,
+  agenda_desmarcar: cancel,
+};
 
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
@@ -86,15 +95,11 @@ export async function POST(request: Request) {
             else if (name === 'pedidos_solicitar_alteracao') text = await requestChange(ctx, args);
             else if (name === 'agenda_horarios_livres') text = await listFreeSlots(ctx, args);
             else if (name === 'agenda_meus_agendamentos') text = await myBookings(ctx, args);
+            else if (name === 'agenda_localizar') text = await findBooking(ctx, args);
             else {
-              const out =
-                name === 'agenda_marcar'
-                  ? await book(ctx, args)
-                  : name === 'agenda_remarcar'
-                    ? await reschedule(ctx, args)
-                    : name === 'agenda_confirmar'
-                      ? await confirm(ctx, args)
-                      : await cancel(ctx, args);
+              const change = CHANGES[name];
+              if (!change) return rpcError(call.id, -32602, `Unknown tool: ${name}`);
+              const out = await change(ctx, args);
               text = out.text;
               changed = out.professionalId;
             }

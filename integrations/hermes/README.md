@@ -32,3 +32,11 @@ ferramentas dos módulos ligados na empresa.
 Instalação: copiar a pasta do plugin para `profiles/<perfil>/plugins/` e
 reiniciar o gateway do perfil. Um módulo novo ganha o próprio plugin, no
 mesmo formato (docs/aglabs/MODULOS.md).
+
+- Na agenda, ferramentas que só leem ou repetem o mesmo status (confirmar,
+  chegou) também repetem em timeout e erro 5xx. Marcar, remarcar e desmarcar
+  não repetem depois que o pedido pode ter chegado ao CRM. Cada falha fica no
+  log do perfil (`tomcrm_agenda ... attempt n/3 failed`).
+- Datas sem agenda: `instrucoes/agenda-bloqueios.json` no perfil tira esses dias
+  dos horários livres e recusa marcar neles. Sem o arquivo, nada muda.
+- Testes do plugin: `python3 -m unittest discover -s integrations/hermes/tomcrm-agenda`.

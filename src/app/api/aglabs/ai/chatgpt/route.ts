@@ -1,3 +1,4 @@
+import { aiAllowed } from '@/aglabs/billing/ledger'
 // AG LABS: "Entrar com ChatGPT" for the customer-service agent and the
 // assistant (src/aglabs/ai/chatgpt.ts). Device-code sign-in driven by the
 // browser: `start` returns the code to type at OpenAI plus a sealed ticket
@@ -74,6 +75,7 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const { supabase, accountId, userId } = await requireRole('admin')
+    if (!aiAllowed(accountId)) return Response.json({ error: 'Ative o CRM + Tom em Configurações → Plano da empresa.' }, {status:403})
     const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
 
     if (body?.action === 'start') {

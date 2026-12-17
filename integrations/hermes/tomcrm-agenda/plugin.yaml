@@ -1,15 +1,17 @@
 name: tomcrm-agenda
 label: Tom CRM — Agenda
 kind: standalone
-version: 1.2.0
+version: 1.4.0
 manifest_version: 2
 requires_hermes: ">=0.23.6"
-description: Agenda do Tom CRM para o atendente (horários livres, marcar, remarcar, confirmar presença, desmarcar). AG LABS.
+description: Agenda do Tom CRM para o atendente (horários livres, marcar, localizar, remarcar, confirmar presença, registrar chegada, desmarcar). AG LABS.
 author: AG LABS
 provides_tools:
   - agenda_horarios_livres
   - agenda_marcar
   - agenda_meus_agendamentos
+  - agenda_localizar
   - agenda_remarcar
   - agenda_confirmar
+  - agenda_chegou
   - agenda_desmarcar
