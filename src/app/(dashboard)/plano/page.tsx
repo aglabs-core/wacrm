@@ -1,7 +1,10 @@
 'use client';
+import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 type State = {
   enabled: boolean;
+  accountId: string;
+  active: boolean;
   ready: boolean;
   owner: boolean;
   mode: 'INTERNAL' | 'CUSTOM' | 'RAG' | 'LEGACY' | null;
@@ -14,16 +17,17 @@ async function read(): Promise<State> {
   if (!res.ok) throw new Error();
   return res.json();
 }
-async function post(action: string) {
+async function post(action: string, accountId: string) {
   const res = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action }),
+    body: JSON.stringify({ action, accountId }),
   });
   if (!res.ok) throw new Error();
   return res.json();
 }
 export default function Plan() {
+  const router = useRouter();
   const [state, set] = useState<State>();
   const [busy, wait] = useState(false);
   const [error, fail] = useState(false);
@@ -37,7 +41,7 @@ export default function Plan() {
           data.status &&
           location.search.includes('retorno=1')
         ) {
-          await post('refresh');
+          await post('refresh', data.accountId);
           return read();
         }
         return data;
@@ -57,7 +61,8 @@ export default function Plan() {
     wait(true);
     fail(false);
     try {
-      const { checkout } = await post(action);
+      if (!state) return;
+      const { checkout } = await post(action, state.accountId);
       if (checkout) {
         location.assign(checkout);
         return;
@@ -69,7 +74,7 @@ export default function Plan() {
       wait(false);
     }
   }
-  const active = state && state.until > Date.now();
+  const active = state?.active;
   const style =
     'rounded-xl border px-5 py-3 text-sm font-medium disabled:opacity-50';
   return (
@@ -91,8 +96,8 @@ export default function Plan() {
             {state.mode
               ? {
                   INTERNAL: 'Conta interna',
-                  CUSTOM: 'Agente personalizado · AG LABS',
-                  RAG: 'Agente RAG · AG LABS',
+                  CUSTOM: 'Gerenciado pela AG LABS',
+                  RAG: 'Gerenciado pela AG LABS',
                   LEGACY: 'Acesso preservado',
                 }[state.mode]
               : active
@@ -157,10 +162,10 @@ export default function Plan() {
                         className={
                           style + ' bg-primary text-primary-foreground'
                         }
-                        onClick={() => run('subscribe')}
+                        onClick={() => router.push('/checkout')}
                       >
                         {state.status
-                          ? 'Continuar no Mercado Pago'
+                          ? 'Continuar assinatura'
                           : 'Assinar por R$ 149/mês'}
                       </button>
                     )}

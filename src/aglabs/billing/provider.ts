@@ -254,10 +254,10 @@ export async function manage(account: string, email: string, action: string) {
       '/preapproval',
       'POST',
       {
-        reason: 'Tom CRM + Tom · mensal',
+        reason: 'CRM + Tom · mensal',
         external_reference: row.ref,
         payer_email: email,
-        back_url: origin + '/plano?retorno=1',
+        back_url: origin + '/checkout?retorno=1',
         status: 'pending',
         auto_recurring: {
           frequency: 1,
