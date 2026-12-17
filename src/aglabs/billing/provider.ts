@@ -170,7 +170,7 @@ export async function sync(id: string, invoice?: Invoice) {
   if (invoice) await charge(invoice, { ...row, mp: id });
   else if (s.status !== 'pending') {
     const list = await mp(
-      '/authorized_payments/search?preapproval_id=' + id + '&limit=100'
+      '/authorized_payments/search?preapproval_id=' + id + '&limit=10&sort=date_created:desc'
     );
     verify(Array.isArray(list.results));
     const invoices: Invoice[] = list.results;
