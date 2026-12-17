@@ -15,6 +15,7 @@ describe('attendant context', () => {
     expect(text).toContain('14:05');
     expect(text).toContain('Cliente: Maria');
     expect(text).toContain('[[HANDOFF]]');
+    expect(text).toContain('[[ROBO]]');
     expect(text).not.toContain('c.ref');
   });
   it('adds the conversation reference only with the Agenda', () => {

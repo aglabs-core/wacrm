@@ -46,6 +46,14 @@ describe('autoResumeIfIdle', () => {
     expect(filters).toContainEqual(['aglabs_ai_paused_at', paused(61).aglabs_ai_paused_at]);
   });
 
+  it('uma pausa por robô dura pelo menos 24 horas', async () => {
+    const note = { ai_handoff_summary: 'Parece um robô: as mensagens são de atendimento automático.' };
+    const early = fakeDb({ ...paused(23 * 60), ...note }, []);
+    expect(await autoResumeIfIdle(early.db, args, NOW)).toBe(false);
+    const late = fakeDb({ ...paused(24 * 60 + 1), ...note }, []);
+    expect(await autoResumeIfIdle(late.db, args, NOW)).toBe(true);
+  });
+
   it('espera o prazo', async () => {
     const { db, updates } = fakeDb(paused(30), []);
     expect(await autoResumeIfIdle(db, args, NOW)).toBe(false);
