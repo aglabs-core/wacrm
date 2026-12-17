@@ -5,6 +5,7 @@
 // AGLABS_STT_KEY. The CRM reads the audio from its private storage and
 // sends the bytes, never a URL, so the service fetches nothing. Strictly best-effort: without the env vars, or when the
 // service fails or is slow, the audio stays available without a transcript. Server only.
+import { aiAllowed } from '@/aglabs/billing/ledger'
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { parseMediaUrl } from '@/lib/storage/media-ref';
 
@@ -113,6 +114,7 @@ export async function transcribeInboundAudio(
 ): Promise<string | null> {
   const config = sttConfig();
   if (!config) return null;
+  if (!aiAllowed(args.accountId)) return null
   const media = await readOwnAudio(db, args.mediaUrl, args.accountId);
   if (!media) return null;
   const mimeType =

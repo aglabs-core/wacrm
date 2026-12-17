@@ -1,3 +1,5 @@
 /.env
 /app.env
 /cron.env
+/billing.env
+/billing/

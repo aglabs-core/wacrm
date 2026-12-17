@@ -17,6 +17,7 @@
 // revoke and re-issue.
 // ============================================================
 
+import {existingAccount} from '@/aglabs/billing/ledger'
 import { NextResponse } from "next/server";
 
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
@@ -167,7 +168,9 @@ export async function GET() {
   }
 }
 
+const inviting = new Set<string>()
 export async function POST(request: Request) {
+  let reserved: string | undefined
   try {
     const ctx = await requireRole("admin");
 
@@ -217,6 +220,21 @@ export async function POST(request: Request) {
       label = trimmed === "" ? null : trimmed;
     }
 
+    if (process.env.TOM_BILLING_DB && !existingAccount(ctx.accountId)) {
+      if (inviting.has(ctx.accountId)) return NextResponse.json({ error: "Outro convite em andamento." }, {status:409});
+      inviting.add(ctx.accountId);
+      reserved = ctx.accountId;
+      const pending = await ctx.supabase.from("account_invitations").select("id",{head:true,count:"exact"})
+        .eq("account_id",ctx.accountId).is("accepted_at",null).gt("expires_at",new Date().toISOString());
+      const members = await ctx.supabase.from("profiles").select("user_id",{head:true,count:"exact"}).eq("account_id",ctx.accountId);
+      if (pending.error || members.error || pending.count === null || members.count === null) {
+        return NextResponse.json({error:"Não foi possível verificar as vagas."},{status:503});
+      }
+      if (members.count + pending.count >= 3) {
+        return NextResponse.json({error:"Limite de três pessoas, incluindo convites pendentes."},{status:409});
+      }
+    }
+
     const { token, hash } = generateInviteToken();
 
     const { data, error } = await ctx.supabase
@@ -252,5 +270,7 @@ export async function POST(request: Request) {
     );
   } catch (err) {
     return toErrorResponse(err);
+  } finally {
+    if (reserved) inviting.delete(reserved)
   }
 }

@@ -1,3 +1,4 @@
+import { aiAllowed } from '@/aglabs/billing/ledger'
 // AG LABS: the company's managed agent as the dashboard sees it. Members
 // read a summary (no endpoint, no key); owners and admins pause or resume
 // it. Transferências are the company's (aglabs_assistant, 9036); everything
@@ -21,6 +22,7 @@ export async function GET() {
 export async function PATCH(req: Request) {
   try {
     const { accountId } = await requireRole('admin');
+    if (!aiAllowed(accountId)) return Response.json({ error: 'Ative o CRM + Tom em Configurações → Plano da empresa.' }, {status:403})
     let body: { paused?: unknown };
     try {
       body = (await boundedJson(req, 1024)) as typeof body;
