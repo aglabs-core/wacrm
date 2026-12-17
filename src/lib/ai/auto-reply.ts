@@ -11,6 +11,8 @@ import { attendantSystemPrompt, finishAttendantHandoff } from '@/aglabs/attendan
 import { safeAttendantReply } from '@/aglabs/attendant/guard' // AG LABS
 import { autoResumeIfIdle } from '@/aglabs/attendant/auto-resume' // AG LABS
 import { loadHandoffSettings } from '@/aglabs/attendant/handoff-settings' // AG LABS
+import { ROBOT_SENTINEL, type RobotReason } from '@/aglabs/attendant/robot' // AG LABS
+import { checkRobot, freshReplyCount, pauseForRobot } from '@/aglabs/attendant/robot-pause' // AG LABS
 import { withCompanyName } from '@/aglabs/ai/company' // AG LABS
 import { logAiUsage } from './usage'
 import { latestUserMessage } from './query'
@@ -34,8 +36,9 @@ const MAX_ROUNDS = 8
 const MAX_SUPERSEDED = 2
 
 interface RoundResult {
-  /** `superseded`: new messages arrived before the send; nothing was sent. */
-  outcome: 'sent' | 'superseded'
+  /** `superseded`: new messages arrived before the send; nothing was sent.
+   *  `ignored`: an automatic message that gets no answer. */
+  outcome: 'sent' | 'superseded' | 'ignored'
   customerIds: string[]
 }
 
@@ -173,9 +176,36 @@ async function replyOnce(
     }
     if (conv.assigned_agent_id) return // a human owns this thread
     if (conv.ai_autoreply_disabled) return // handed off / turned off here
+    // AG LABS: another company's robot never gets into a conversation with
+    // ours (17/12/2026), and the cap counts a stretch, not a lifetime.
+    const pauseRobot = (reason: RobotReason) =>
+      pauseForRobot(db, {
+        accountId,
+        conversationId,
+        contactId,
+        agentName: attendant?.name ?? 'A IA',
+        handoffUserId: attendant ? attendant.handoffUserId : config.handoffAgentId,
+        reason,
+      })
+    conv.ai_reply_count = await freshReplyCount(db, {
+      accountId,
+      conversationId,
+      replyCount: conv.ai_reply_count ?? 0,
+    })
+    const robot = await checkRobot(db, {
+      conversationId,
+      newestIds: newest,
+      replyCount: conv.ai_reply_count,
+    })
+    if (robot?.action === 'pause') return void (await pauseRobot(robot.reason))
+    if (robot?.action === 'ignore') return { outcome: 'ignored', customerIds: newest }
     // Cheap early-out; the authoritative cap check is the atomic claim
     // below (this read can race a concurrent inbound).
-    if (conv.ai_reply_count >= config.autoReplyMaxPerConversation) return
+    if (conv.ai_reply_count >= config.autoReplyMaxPerConversation) {
+      // AG LABS: tell the team instead of leaving the customer in silence.
+      if (attendant) await pauseRobot('limit')
+      return
+    }
 
     // AG LABS: the messages this round answers go last (see buildReplyContext).
     const { messages, customerIds } = await buildReplyContext(db, conversationId, newest)
@@ -238,6 +268,11 @@ async function replyOnce(
       messages,
     })
     const { handoff, usage } = generated
+    // AG LABS: the agent recognised a machine on the other side.
+    if (attendant && generated.text?.includes(ROBOT_SENTINEL)) {
+      if (await stillEnabled()) await pauseRobot('model')
+      return
+    }
     // AG LABS: a managed agent's plumbing (errors, tool calls, slash
     // commands) never reaches the customer; the turn hands off instead.
     const text = attendant ? (safeAttendantReply(generated.text) ?? '') : generated.text

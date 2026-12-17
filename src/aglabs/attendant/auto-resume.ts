@@ -7,12 +7,14 @@
 //     message there for `autoResumeMinutes` since the pause, the AI takes the
 //     conversation back (same as "Retomar IA": pause, assignee, reply count
 //     and handoff note cleared).
+//     A pause because the other side is a robot lasts at least 24 h.
 //   - Reminder: a handoff the team has not answered after `reminderMinutes`
 //     notifies the same people again, once.
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { handoffRecipients } from './handoff';
 import { minutesLabel } from './labels';
 import { loadHandoffSettingsFor } from './handoff-settings';
+import { ROBOT_NOTE, ROBOT_PAUSE_MINUTES } from './robot-pause';
 
 /** Did a person from the team write on this conversation since `sinceIso`? */
 async function teamWroteSince(db: SupabaseClient, conversationId: string, sinceIso: string) {
@@ -39,12 +41,14 @@ export async function autoResumeIfIdle(
   if (!args.autoResumeMinutes) return false;
   const { data: conv, error } = await db
     .from('conversations')
-    .select('ai_autoreply_disabled, aglabs_ai_paused_at')
+    .select('ai_autoreply_disabled, aglabs_ai_paused_at, ai_handoff_summary')
     .eq('id', args.conversationId)
     .eq('account_id', args.accountId)
     .maybeSingle();
   if (error || !conv?.ai_autoreply_disabled || !conv.aglabs_ai_paused_at) return false;
-  const cutoff = now - args.autoResumeMinutes * 60_000;
+  const robot = ((conv.ai_handoff_summary as string | null) ?? '').startsWith(ROBOT_NOTE);
+  const minutes = robot ? Math.max(args.autoResumeMinutes, ROBOT_PAUSE_MINUTES) : args.autoResumeMinutes;
+  const cutoff = now - minutes * 60_000;
   if (Date.parse(conv.aglabs_ai_paused_at as string) > cutoff) return false;
   if (await teamWroteSince(db, args.conversationId, new Date(cutoff).toISOString())) return false;
   // Conditional on the same pause, so a "Retomar"/"Assumir" click in between wins.
