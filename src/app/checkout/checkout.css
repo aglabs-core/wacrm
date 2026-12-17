@@ -1,0 +1,240 @@
+.tom-order {
+  --ink: #19191c;
+  --accent: #4e32cf;
+  --line: #e1dfd9;
+  --muted: #64635f;
+  --surface: #fffefa;
+  min-height: 100dvh;
+  background: #fbfaf7;
+  color: var(--ink);
+  padding: 0 5vw;
+  display: flex;
+  flex-direction: column;
+  font-size: 15px;
+  line-height: 1.5;
+  color-scheme: light;
+}
+.tom-order header,
+.tom-order footer,
+.order-grid {
+  width: 100%;
+  max-width: 1080px;
+  margin: auto;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+.tom-order header {
+  margin-top: 0;
+  border-bottom: 1px solid var(--line);
+  justify-content: space-between;
+  padding: 22px 0;
+}
+.tom-order header a,
+.tom-order header span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.tom-order header a {
+  font-weight: 650;
+  letter-spacing: -0.05em;
+  font-size: 22px;
+  color: inherit;
+}
+.tom-order header span,
+.tom-order footer {
+  font-size: 13px;
+  color: var(--muted);
+}
+.tom-order footer {
+  padding: 21px 0;
+  border-top: 1px solid var(--line);
+  margin-bottom: 0;
+}
+.tom-order footer a:first-child {
+  margin-right: auto;
+}
+.order-grid {
+  display: grid;
+  grid-template-columns: 1fr minmax(370px, 460px);
+  gap: 8%;
+  padding: 42px 0;
+}
+.tom-order small {
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  font-weight: 650;
+  color: var(--accent);
+}
+.tom-order h1,
+.tom-order h2 {
+  font-family: Georgia, serif;
+  font-weight: 400;
+  letter-spacing: -0.05em;
+  line-height: 1.09;
+}
+.tom-order h1 {
+  font-size: clamp(52px, 6.3vw, 84px);
+  margin: 14px 0;
+}
+.tom-order em,
+.tom-order a,
+.tom-order .order-link {
+  color: var(--accent);
+}
+.tom-order a:hover,
+.order-link:hover {
+  text-decoration: underline;
+}
+.order-price {
+  font-size: 31px;
+  letter-spacing: -0.045em;
+  font-weight: 600;
+}
+.order-price span {
+  font-size: 15px;
+  letter-spacing: 0;
+  font-weight: 400;
+  color: var(--muted);
+}
+.tom-order ul {
+  display: grid;
+  gap: 13px;
+  padding: 24px 0;
+  margin: 22px 0;
+  border-block: 1px solid var(--line);
+}
+.tom-order li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.tom-order li svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.tom-order p {
+  color: var(--muted);
+  font-size: 14px;
+}
+.order-panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  padding: clamp(22px, 3vw, 36px);
+  box-shadow: 0 20px 45px -24px #2b233b30;
+  overflow-wrap: anywhere;
+}
+.order-panel h2 {
+  font-size: 34px;
+  margin-bottom: 10px;
+}
+.order-panel > p,
+.order-panel > a,
+.order-panel > form,
+.order-account {
+  margin-top: 15px;
+}
+.order-panel > a {
+  display: block;
+  text-align: center;
+}
+.order-panel form {
+  display: grid;
+  gap: 13px;
+}
+.order-panel label,
+.order-panel a,
+.order-panel button {
+  font-size: 14px;
+  font-weight: 550;
+}
+.order-panel input {
+  margin-top: 4px;
+  display: block;
+  width: 100%;
+  border: 1px solid #cac8c2;
+  background: #fff;
+  color: #19191c;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 16px;
+  font-weight: 400;
+}
+.order-panel input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.order-panel button {
+  cursor: pointer;
+}
+.order-panel button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.order-panel .order-action {
+  background: var(--accent);
+  color: white;
+  padding: 14px;
+  border-radius: 12px;
+  width: 100%;
+  display: block;
+  margin-top: 10px;
+}
+.order-panel .order-action:hover {
+  background: #3b23a9;
+  text-decoration: none;
+}
+.order-panel p[role='alert'] {
+  color: #a62828;
+}
+.order-account {
+  padding: 16px;
+  background: #f2f0eb;
+  border-radius: 12px;
+}
+.order-panel button[data-slot='button'] {
+  background: #fff;
+  color: #19191c;
+  border: 1px solid var(--line);
+}
+.order-panel .text-muted-foreground {
+  color: var(--muted);
+}
+@media (max-width: 800px) {
+  .order-grid {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 22px;
+    padding: 24px 0;
+    max-width: 510px;
+  }
+  .tom-order header {
+    padding: 15px 0;
+  }
+  .tom-order header span {
+    font-size: 11px;
+    max-width: 125px;
+  }
+  .tom-order ul {
+    gap: 7px;
+    margin: 12px 0;
+    padding: 13px 0;
+    font-size: 14px;
+  }
+  .tom-order h1 {
+    margin: 6px 0;
+  }
+  .tom-order p {
+    font-size: 13px;
+  }
+  .tom-order footer {
+    gap: 12px;
+    font-size: 12px;
+  }
+  .order-panel form {
+    gap: 10px;
+  }
+}
