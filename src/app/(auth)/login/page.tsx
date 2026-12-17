@@ -38,6 +38,7 @@ function LoginPageInner() {
   // Forwarded from `/join/<token>` when the visitor already has an
   // account. After a successful sign-in we send them to the join
   // page to accept rather than to /dashboard.
+  const afterLogin = searchParams.get("plano")==="1" ? "/plano" : "/dashboard";
   const inviteToken = searchParams.get("invite");
   const t = useTranslations("LoginPage");
   // Set by /auth/callback when an emailed link (confirmation, password
@@ -82,7 +83,7 @@ function LoginPageInner() {
     // reload the invite-accept flow already uses in join/[token].
     const destination = inviteToken
       ? `/join/${encodeURIComponent(inviteToken)}`
-      : "/dashboard";
+      : afterLogin;
     window.location.href = destination;
   };
 
@@ -166,7 +167,7 @@ function LoginPageInner() {
           </form>
           {/* AG LABS: sign in with Google when the provider is enabled. */}
           <GoogleSignIn
-            next={inviteToken ? `/join/${encodeURIComponent(inviteToken)}` : "/dashboard"}
+            next={inviteToken ? `/join/${encodeURIComponent(inviteToken)}` : afterLogin}
           />
 
           <p className="mt-6 text-center text-sm text-muted-foreground">
