@@ -108,3 +108,42 @@ it('requires verified payment, preserves paid time after cancellation and handle
   await pay();
   expect(aiAllowed('one')).toBe(false);
 });
+
+it('refreshes without a webhook using the supported invoice page size', async () => {
+  const row = reserve('two');
+  const now = new Date().toISOString();
+  const s = {
+    id: 'second',
+    external_reference: row.ref,
+    status: 'authorized',
+    last_modified: now,
+    auto_recurring: {
+      currency_id: 'BRL',
+      frequency_type: 'months',
+      frequency: 1,
+      transaction_amount: 149,
+    },
+  };
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url.includes('/preapproval/')) return Response.json(s);
+    if (url.includes('/authorized_payments/')) {
+      const query = new URL(url).searchParams;
+      expect(query.get('limit')).toBe('10');
+      expect(query.get('preapproval_id')).toBe(s.id);
+      return Response.json({
+        results: [{ preapproval_id: s.id, id: 80, payment: { id: 91 } }],
+      });
+    }
+    return Response.json({
+      id: 91,
+      live_mode: true,
+      currency_id: 'BRL',
+      transaction_amount: 149,
+      date_last_updated: now,
+      date_approved: now,
+      status: 'approved',
+    });
+  });
+  await sync(s.id);
+  expect(aiAllowed('two')).toBe(true);
+});
