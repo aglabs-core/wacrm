@@ -2,7 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, Unplug, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Loader2,
+  RefreshCw,
+  Unplug,
+  X,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
@@ -14,7 +21,8 @@ import {
 } from '@/components/ui/sheet';
 
 type Connection = {
-  status: 'disconnected' | 'calendar_required' | 'active' | 'reconnect_required';
+  status:
+    'disconnected' | 'calendar_required' | 'active' | 'reconnect_required';
   googleAccount?: string | null;
   calendarId?: string | null;
   calendarName?: string | null;
@@ -33,9 +41,25 @@ type State = {
 function GoogleMark() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" className="size-4">
-      <rect x="3" y="4" width="18" height="17" rx="3" fill="#fff" stroke="#4285F4" strokeWidth="1.6" />
+      <rect
+        x="3"
+        y="4"
+        width="18"
+        height="17"
+        rx="3"
+        fill="#fff"
+        stroke="#4285F4"
+        strokeWidth="1.6"
+      />
       <rect x="3" y="4" width="18" height="5" rx="2" fill="#4285F4" />
-      <text x="12" y="18.3" textAnchor="middle" fontSize="8.5" fontWeight="700" fill="#34A853">
+      <text
+        x="12"
+        y="18.3"
+        textAnchor="middle"
+        fontSize="8.5"
+        fontWeight="700"
+        fill="#34A853"
+      >
         31
       </text>
     </svg>
@@ -75,7 +99,9 @@ export function GooglePanel({
       try {
         const q = new URLSearchParams({ professional: professionalId });
         if (calendars) q.set('calendars', '1');
-        const response = await fetch(`/api/aglabs/agenda/google?${q}`, { cache: 'no-store' });
+        const response = await fetch(`/api/aglabs/agenda/google?${q}`, {
+          cache: 'no-store',
+        });
         if (!response.ok) throw new Error();
         const data = (await response.json()) as State;
         setState(data);
@@ -126,9 +152,15 @@ export function GooglePanel({
       const response = await fetch('/api/aglabs/agenda/google', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, professional: professionalId, ...extra }),
+        body: JSON.stringify({
+          action,
+          professional: professionalId,
+          ...extra,
+        }),
       });
-      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string;
+      };
       if (!response.ok) {
         setError(data.error ?? 'Não foi possível concluir. Tente novamente.');
         return false;
@@ -174,12 +206,16 @@ export function GooglePanel({
         </select>
       </label>
       <p className="text-muted-foreground text-xs">
-        Os agendamentos futuros do CRM serão enviados para ela, e os eventos dela passam a
-        ocupar horários na Agenda.
+        Os agendamentos futuros do CRM serão enviados para ela, e os eventos
+        dela passam a ocupar horários na Agenda.
       </p>
       <div className="flex justify-end gap-2">
         {changing && (
-          <Button type="button" variant="outline" onClick={() => setChanging(false)}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setChanging(false)}
+          >
             Voltar
           </Button>
         )}
@@ -224,9 +260,15 @@ export function GooglePanel({
         }
       }}
     >
-      <SheetTrigger render={<Button type="button" variant="outline" aria-label="Google Agenda" />}>
+      <SheetTrigger
+        render={
+          <Button type="button" variant="outline" aria-label="Google Agenda" />
+        }
+      >
         <GoogleMark /> <span className="hidden sm:inline">Google Agenda</span>
-        {dot && <span className={`size-2 rounded-full ${dot}`} aria-hidden="true" />}
+        {dot && (
+          <span className={`size-2 rounded-full ${dot}`} aria-hidden="true" />
+        )}
       </SheetTrigger>
       <SheetContent
         className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[30rem]"
@@ -234,7 +276,11 @@ export function GooglePanel({
         initialFocus={title}
       >
         <div className="border-b px-4 py-4 pr-14 sm:px-5">
-          <SheetTitle ref={title} tabIndex={-1} className="flex items-center gap-2 text-lg font-semibold outline-none">
+          <SheetTitle
+            ref={title}
+            tabIndex={-1}
+            className="flex items-center gap-2 text-lg font-semibold outline-none"
+          >
             <GoogleMark /> Google Agenda
           </SheetTitle>
           <SheetDescription>{professionalName}</SheetDescription>
@@ -260,43 +306,51 @@ export function GooglePanel({
             </p>
           )}
           {!state && !error && (
-            <div role="status" aria-label="Carregando" className="flex h-32 items-center justify-center">
-              <Loader2 className="size-5 animate-spin text-primary" />
+            <div
+              role="status"
+              aria-label="Carregando"
+              className="flex h-32 items-center justify-center"
+            >
+              <Loader2 className="text-primary size-5 animate-spin" />
             </div>
           )}
           {state && !state.configured && (
             <p className="text-muted-foreground">
-              A integração com o Google Agenda ainda não foi configurada neste servidor.
+              A integração com o Google Agenda ainda não foi configurada neste
+              servidor.
             </p>
           )}
           {state?.configured && status === 'disconnected' && (
             <>
               <p className="text-muted-foreground">
-                Conecte uma conta Google para manter esta agenda igual nos dois lados.
+                Conecte uma conta Google para manter esta agenda igual nos dois
+                lados.
               </p>
-              <ul className="space-y-2.5 rounded-lg border border-border bg-muted/40 p-3">
+              <ul className="border-border bg-muted/40 space-y-2.5 rounded-lg border p-3">
                 {[
                   'Agendamentos criados, remarcados ou desmarcados no CRM vão para o Google.',
                   'Compromissos marcados ou alterados pelo celular aparecem aqui em até 1 minuto.',
                   'Horários ocupados no Google não ficam livres no CRM.',
                 ].map((item) => (
                   <li key={item} className="flex gap-2">
-                    <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" />
+                    <CheckCircle2 className="text-primary mt-0.5 size-4 shrink-0" />
                     <span>{item}</span>
                   </li>
                 ))}
               </ul>
               {!state.canManage && (
-                <p className="text-muted-foreground">Peça a um administrador para conectar.</p>
+                <p className="text-muted-foreground">
+                  Peça a um administrador para conectar.
+                </p>
               )}
             </>
           )}
           {state?.configured && status === 'reconnect_required' && (
             <>
               <p className="flex gap-2 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
-                <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                O acesso ao Google expirou ou foi removido. As alterações do CRM ficam guardadas e
-                serão enviadas quando você reconectar.
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" />O acesso ao
+                Google expirou ou foi removido. As alterações do CRM ficam
+                guardadas e serão enviadas quando você reconectar.
               </p>
             </>
           )}
@@ -304,16 +358,24 @@ export function GooglePanel({
             <>
               <p className="flex items-center gap-2">
                 <CheckCircle2 className="size-4 text-emerald-600" />
-                Conta conectada{connection?.googleAccount ? `: ${connection.googleAccount}` : ''}.
+                Conta conectada
+                {connection?.googleAccount
+                  ? `: ${connection.googleAccount}`
+                  : ''}
+                .
               </p>
-              {state.canManage ? calendarChooser : (
-                <p className="text-muted-foreground">Um administrador precisa escolher a agenda.</p>
+              {state.canManage ? (
+                calendarChooser
+              ) : (
+                <p className="text-muted-foreground">
+                  Um administrador precisa escolher a agenda.
+                </p>
               )}
             </>
           )}
           {state?.configured && status === 'active' && (
             <>
-              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-lg border border-border bg-muted/40 p-3">
+              <dl className="border-border bg-muted/40 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-lg border p-3">
                 <dt className="text-muted-foreground">Conta</dt>
                 <dd className="truncate">{connection?.googleAccount ?? '—'}</dd>
                 <dt className="text-muted-foreground">Agenda</dt>
@@ -325,15 +387,20 @@ export function GooglePanel({
                     : 'aguardando'}
                 </dd>
               </dl>
-              {(state.queue.pending > 0 || state.queue.failed > 0 || connection?.lastError) && (
+              {(state.queue.pending > 0 ||
+                state.queue.failed > 0 ||
+                connection?.lastError) && (
                 <div className="space-y-1 rounded-md border p-2.5 text-xs">
                   {state.queue.pending > 0 && (
-                    <p>{state.queue.pending} alteração(ões) aguardando envio ao Google.</p>
+                    <p>
+                      {state.queue.pending} alteração(ões) aguardando envio ao
+                      Google.
+                    </p>
                   )}
                   {state.queue.failed > 0 && (
                     <p className="text-destructive">
-                      {state.queue.failed} alteração(ões) não foram aceitas pelo Google. Use
-                      Sincronizar agora para tentar de novo.
+                      {state.queue.failed} alteração(ões) não foram aceitas pelo
+                      Google. Use Sincronizar agora para tentar de novo.
                     </p>
                   )}
                   {connection?.lastError && (
@@ -349,9 +416,10 @@ export function GooglePanel({
           <div className="bg-popover border-t px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5">
             {confirmDisconnect ? (
               <div className="space-y-2">
-                <p className="text-xs text-muted-foreground">
-                  Os agendamentos do CRM continuam aqui e os eventos já criados continuam no
-                  Google. Compromissos que vieram só do Google deixam de aparecer no CRM.
+                <p className="text-muted-foreground text-xs">
+                  Os agendamentos do CRM continuam aqui e os eventos já criados
+                  continuam no Google. Compromissos que vieram só do Google
+                  deixam de aparecer no CRM.
                 </p>
                 <div className="flex justify-end gap-2">
                   <Button
@@ -373,7 +441,9 @@ export function GooglePanel({
                       }
                     }}
                   >
-                    {busy === 'disconnect' && <Loader2 className="size-4 animate-spin" />}
+                    {busy === 'disconnect' && (
+                      <Loader2 className="size-4 animate-spin" />
+                    )}
                     Desconectar
                   </Button>
                 </div>
@@ -384,7 +454,7 @@ export function GooglePanel({
                   <Button
                     type="button"
                     variant="ghost"
-                    className="mr-auto text-destructive"
+                    className="text-destructive mr-auto"
                     disabled={!!busy}
                     onClick={() => setConfirmDisconnect(true)}
                   >
@@ -393,16 +463,24 @@ export function GooglePanel({
                 )}
                 {status === 'disconnected' && (
                   <>
-                    <SheetClose render={<Button type="button" variant="outline" />}>
+                    <SheetClose
+                      render={<Button type="button" variant="outline" />}
+                    >
                       Fechar
                     </SheetClose>
-                    <Button nativeButton={false} render={<a href={connectHref} />}>
+                    <Button
+                      nativeButton={false}
+                      render={<a href={connectHref} />}
+                    >
                       <GoogleMark /> Conectar Google Agenda
                     </Button>
                   </>
                 )}
                 {status === 'reconnect_required' && (
-                  <Button nativeButton={false} render={<a href={connectHref} />}>
+                  <Button
+                    nativeButton={false}
+                    render={<a href={connectHref} />}
+                  >
                     <GoogleMark /> Reconectar
                   </Button>
                 )}
@@ -420,7 +498,8 @@ export function GooglePanel({
                       type="button"
                       disabled={!!busy}
                       onClick={async () => {
-                        if (await act('sync')) toast.success('Agenda sincronizada.');
+                        if (await act('sync'))
+                          toast.success('Agenda sincronizada.');
                       }}
                     >
                       {busy === 'sync' ? (

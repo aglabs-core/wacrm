@@ -7,6 +7,8 @@ const h = vi.hoisted(() => ({
   isAutoReplyConnectionCurrent: vi.fn(),
   runAgentTools: vi.fn(),
   buildConversationContext: vi.fn(),
+  replyContextCalls: [] as unknown[][],
+  replyIds: vi.fn<(args: unknown[]) => string[]>(() => []),
   retrieveKnowledge: vi.fn(),
   generateReply: vi.fn(),
   engineSendText: vi.fn(),
@@ -24,6 +26,8 @@ const h = vi.hoisted(() => ({
     updates: [] as { payload: Record<string, unknown>; isNull: string[] }[],
     rpcCalls: [] as { name: string; args: unknown }[],
     latestInbound: [] as { message_id: string }[],
+    recent: [] as Record<string, unknown>[],
+    notices: [] as Record<string, unknown>[],
   },
 }))
 
@@ -40,7 +44,18 @@ vi.mock('@/aglabs/attendant/turn', () => ({
   attendantSystemPrompt: h.attendantSystemPrompt,
   finishAttendantHandoff: h.finishAttendantHandoff,
 }))
-vi.mock('./context', () => ({ buildConversationContext: h.buildConversationContext }))
+vi.mock('@/aglabs/attendant/handoff', () => ({ handoffRecipients: async () => ['user-1'] }))
+// AG LABS: auto-reply reads buildReplyContext; tests keep driving the
+// messages through h.buildConversationContext and the ids through h.replyIds.
+vi.mock('./context', () => ({
+  buildReplyContext: async (...callArgs: unknown[]) => {
+    h.replyContextCalls.push(callArgs)
+    return {
+      messages: await h.buildConversationContext(...callArgs),
+      customerIds: h.replyIds(callArgs),
+    }
+  },
+}))
 vi.mock('./knowledge', () => ({ retrieveKnowledge: h.retrieveKnowledge }))
 vi.mock('./generate', () => ({ generateReply: h.generateReply }))
 vi.mock('@/lib/flows/meta-send', () => ({
@@ -65,14 +80,39 @@ vi.mock('./admin-client', () => ({
         return chain
       }
       if (table === 'messages') {
+        let recent = false
         const chain = {
           select: () => chain,
           eq: () => chain,
           order: () => chain,
+          // AG LABS: only the robot check and the reply limit read by date.
+          gte: () => {
+            recent = true
+            return chain
+          },
           limit: () =>
-            Promise.resolve({ data: h.state.latestInbound, error: null }),
+            Promise.resolve({
+              data: recent ? [...h.state.recent].reverse() : h.state.latestInbound,
+              error: null,
+            }),
         }
         return chain
+      }
+      if (table === 'contacts') {
+        const chain = {
+          select: () => chain,
+          eq: () => chain,
+          maybeSingle: () => Promise.resolve({ data: { name: 'Contato' }, error: null }),
+        }
+        return chain
+      }
+      if (table === 'notifications') {
+        return {
+          insert: (rows: Record<string, unknown>[]) => {
+            h.state.notices.push(...rows)
+            return Promise.resolve({ error: null })
+          },
+        }
       }
       // conversations
       return {
@@ -87,11 +127,12 @@ vi.mock('./admin-client', () => ({
           const record = { payload, isNull: [] as string[] }
           h.state.updates.push(record)
           const result = Promise.resolve({ error: null })
-          const filter = Object.assign(result, {
+          const filter: unknown = Object.assign(result, {
             is: (column: string) => {
               record.isNull.push(column)
               return result
             },
+            eq: () => filter,
           })
           return { eq: () => filter }
         },
@@ -143,6 +184,10 @@ beforeEach(() => {
   h.state.updates = []
   h.state.rpcCalls = []
   h.state.latestInbound = [{ message_id: 'wamid.inbound-1' }]
+  h.state.recent = []
+  h.state.notices = []
+  h.replyContextCalls.length = 0
+  h.replyIds.mockReset().mockReturnValue([])
   h.loadAiConfig.mockResolvedValue(aiConfig())
   h.loadAttendant.mockResolvedValue(null)
   h.isAttendantActive.mockReset().mockResolvedValue(true)
@@ -291,6 +336,7 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
       ai_autoreply_disabled: false,
       ai_reply_count: 3,
     }
+    h.state.recent = [{ sender_type: 'bot', content_text: 'Oi', created_at: new Date().toISOString() }]
     await dispatchInboundToAiReply(ARGS)
     expect(h.engineSendText).not.toHaveBeenCalled()
   })
@@ -460,5 +506,189 @@ describe('dispatchInboundToAiReply — managed agent', () => {
     await dispatchInboundToAiReply(ARGS)
     expect(h.engineSendText).not.toHaveBeenCalled()
     expect(h.finishAttendantHandoff).toHaveBeenCalledTimes(1)
+  })
+})
+
+// AG LABS: one turn per conversation (Bia answered twice, 16/12/2026).
+describe('dispatchInboundToAiReply — one turn per conversation', () => {
+  function deferred<T>() {
+    let resolve!: (v: T) => void
+    const promise = new Promise<T>((r) => (resolve = r))
+    return { promise, resolve }
+  }
+  const flush = () => new Promise((r) => setTimeout(r, 0))
+  // A fresh account per test: the per-account AI rate limit is real here.
+  let n = 0
+  let A = ARGS
+  let SECOND = ARGS
+  beforeEach(() => {
+    n += 1
+    A = { ...ARGS, accountId: `acct-turn-${n}` }
+    SECOND = { ...A, inboundMessageId: 'wamid.inbound-2' }
+  })
+
+  it('folds a message that lands during generation into one reply', async () => {
+    const first = deferred<{ text: string; handoff: boolean }>()
+    h.generateReply
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce({ text: 'Bom dia! O endereço é…', handoff: false })
+    h.state.latestInbound = [{ message_id: 'wamid.inbound-2' }]
+    h.replyIds.mockImplementation((args: unknown[]) => args[2] as string[])
+
+    const running = dispatchInboundToAiReply(A)
+    await flush()
+    await dispatchInboundToAiReply(SECOND) // queued on the running turn
+    expect(h.generateReply).toHaveBeenCalledTimes(1)
+    first.resolve({ text: 'Bom dia! Seja bem-vinda…', handoff: false })
+    await running
+
+    expect(h.generateReply).toHaveBeenCalledTimes(2)
+    expect(h.engineSendText).toHaveBeenCalledTimes(1)
+    expect(h.engineSendText).toHaveBeenCalledWith(expect.objectContaining({ text: 'Bom dia! O endereço é…' }))
+    expect(h.replyContextCalls.at(-1)?.[2]).toEqual(['wamid.inbound-1', 'wamid.inbound-2'])
+  })
+
+  it('answers only the new message when it lands while the reply is being sent', async () => {
+    const sending = deferred<{ whatsapp_message_id: string }>()
+    h.engineSendText.mockReturnValueOnce(sending.promise).mockResolvedValue({ whatsapp_message_id: 'm2' })
+    h.generateReply
+      .mockResolvedValueOnce({ text: 'Olá!', handoff: false })
+      .mockResolvedValueOnce({ text: 'Fica na Rua São Sebastião.', handoff: false })
+    h.replyIds.mockImplementation((args: unknown[]) => args[2] as string[])
+
+    const running = dispatchInboundToAiReply(A)
+    await vi.waitFor(() => expect(h.engineSendText).toHaveBeenCalledTimes(1))
+    await dispatchInboundToAiReply(SECOND)
+    h.state.latestInbound = [{ message_id: 'wamid.inbound-2' }]
+    sending.resolve({ whatsapp_message_id: 'm1' })
+    await running
+
+    expect(h.engineSendText).toHaveBeenCalledTimes(2)
+    expect(h.replyContextCalls.at(-1)?.[2]).toEqual(['wamid.inbound-2'])
+  })
+
+  it('does not answer again a message the running reply already covered', async () => {
+    const first = deferred<{ text: string; handoff: boolean }>()
+    h.generateReply.mockReturnValueOnce(first.promise)
+    // Both messages were already in the history the agent is answering.
+    h.replyIds.mockReturnValue(['wamid.inbound-1', 'wamid.inbound-2'])
+    h.state.latestInbound = [{ message_id: 'wamid.inbound-2' }]
+
+    const running = dispatchInboundToAiReply(A)
+    await flush()
+    await dispatchInboundToAiReply(SECOND)
+    first.resolve({ text: 'Olá!', handoff: false })
+    await running
+
+    expect(h.generateReply).toHaveBeenCalledTimes(1)
+    expect(h.engineSendText).toHaveBeenCalledTimes(1)
+  })
+
+  it('still answers a customer who keeps typing', async () => {
+    let calls = 0
+    h.replyIds.mockImplementation((args: unknown[]) => args[2] as string[])
+    h.generateReply.mockImplementation(async () => {
+      calls += 1
+      if (calls <= 3) await dispatchInboundToAiReply({ ...A, inboundMessageId: `wamid.more-${calls}` })
+      return { text: `resposta ${calls}`, handoff: false }
+    })
+    h.state.latestInbound = [{ message_id: 'wamid.more-3' }]
+    await dispatchInboundToAiReply(A)
+    // two replies discarded to fold new messages in, then one sent; the
+    // message that arrived during that send gets its own answer.
+    expect(h.engineSendText.mock.calls.map((c) => c[0].text)).toEqual(['resposta 3', 'resposta 4'])
+  })
+
+  it('keeps conversations independent', async () => {
+    h.replyIds.mockReturnValue(['wamid.inbound-1', 'wamid.inbound-2'])
+    const first = deferred<{ text: string; handoff: boolean }>()
+    h.generateReply.mockReturnValueOnce(first.promise)
+    const running = dispatchInboundToAiReply(A)
+    await flush()
+    await dispatchInboundToAiReply({ ...SECOND, conversationId: 'conv-2' })
+    expect(h.generateReply).toHaveBeenCalledTimes(2)
+    first.resolve({ text: 'Olá!', handoff: false })
+    await running
+    expect(h.engineSendText).toHaveBeenCalledTimes(2)
+  })
+
+  it('frees the conversation after a failed turn', async () => {
+    h.generateReply.mockRejectedValueOnce(new Error('agent down'))
+    await dispatchInboundToAiReply(A)
+    await dispatchInboundToAiReply(A)
+    expect(h.engineSendText).toHaveBeenCalledTimes(1)
+  })
+})
+
+// AG LABS: Bia × a phone company's virtual assistant, 17/12/2026.
+describe('dispatchInboundToAiReply — another robot', () => {
+  const ago = (s: number) => new Date(Date.now() - s * 1000).toISOString()
+  const bot = (s: number) => ({ sender_type: 'bot', content_text: 'Como posso ajudar?', created_at: ago(s) })
+  const customer = (s: number, text: string, id = `old-${s}`) => ({
+    sender_type: 'customer', content_text: text, created_at: ago(s), message_id: id,
+  })
+  const managed = () => {
+    h.loadAttendant.mockResolvedValue({
+      accountId: 'acct-1', name: 'Bia', active: true, handoffUserId: null, modules: [],
+      ai: aiConfig({ provider: 'openai_compatible', autoReplyMaxPerConversation: 30 }),
+    })
+  }
+
+  it('says nothing, pauses and tells the team once', async () => {
+    managed()
+    h.state.conv!.ai_reply_count = 2
+    h.state.recent = [
+      bot(60),
+      customer(50, 'Desculpe, mas não entendi. Tente digitar só o assunto.'),
+      bot(40),
+      customer(1, 'Escolha uma das opções abaixo:', 'wamid.inbound-1'),
+    ]
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.generateReply).not.toHaveBeenCalled()
+    expect(h.sendTypingIndicator).not.toHaveBeenCalled()
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.state.updatePayload).toMatchObject({ ai_autoreply_disabled: true })
+    expect(h.state.updatePayload?.ai_handoff_summary).toContain('Parece um robô')
+    // Robots get no "cliente aguardando" reminder.
+    expect(h.state.updates.at(-1)?.payload).toHaveProperty('aglabs_handoff_reminded_at')
+    expect(h.state.notices).toHaveLength(1)
+  })
+
+  it('leaves an away message unanswered without pausing', async () => {
+    managed()
+    h.state.recent = [
+      customer(1, 'Agradecemos sua mensagem. Não estamos disponíveis no momento, mas responderemos assim que possível.', 'wamid.inbound-1'),
+    ]
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.generateReply).not.toHaveBeenCalled()
+    expect(h.state.updates).toEqual([])
+    expect(h.state.notices).toEqual([])
+  })
+
+  it('pauses when the agent itself recognises a robot, and never sends the marker', async () => {
+    managed()
+    h.generateReply.mockResolvedValue({ text: '[[ROBO]]', handoff: false })
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.state.updatePayload).toMatchObject({ ai_autoreply_disabled: true })
+    expect(h.finishAttendantHandoff).not.toHaveBeenCalled()
+  })
+
+  it('tells the team when the reply limit is reached', async () => {
+    managed()
+    h.state.conv!.ai_reply_count = 30
+    h.state.recent = [bot(3000)]
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.state.notices).toHaveLength(1)
+    expect(h.state.updatePayload?.ai_handoff_summary).not.toContain('robô')
+  })
+
+  it('starts the limit again after a long time without replies', async () => {
+    managed()
+    h.state.conv!.ai_reply_count = 30
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.state.updates[0].payload).toEqual({ ai_reply_count: 0 })
+    expect(h.engineSendText).toHaveBeenCalledTimes(1)
   })
 })

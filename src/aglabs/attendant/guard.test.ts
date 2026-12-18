@@ -27,6 +27,7 @@ describe('safeAttendantReply', () => {
     'invalid_api_key',
     '{"error":"timeout"}',
     'Olá!\n❌ Erro 502: gateway',
+    'Your request was not processed. Send it again.',
   ])('blocks plumbing: %s', (text) => {
     expect(looksLikeLeak(text)).toBe(true);
     expect(safeAttendantReply(text)).toBeNull();

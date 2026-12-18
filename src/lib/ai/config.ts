@@ -1,3 +1,4 @@
+import { aiAllowed } from '@/aglabs/billing/ledger'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import type { AiConfig } from './types'
@@ -45,6 +46,7 @@ export async function loadAiConfig(
   accountId: string,
   opts: { requireActive?: boolean } = {},
 ): Promise<StoredAiConfig | null> {
+  if (!aiAllowed(accountId)) return null
   const { requireActive = true } = opts
   const { data, error } = await db
     .from('ai_configs')

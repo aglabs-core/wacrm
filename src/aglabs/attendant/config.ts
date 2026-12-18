@@ -1,6 +1,7 @@
 // AG LABS: the customer-facing agent a company gets from AG LABS (Bia,
 // Jasmim…), kept apart from ai_configs, which stays the AI the company
 // connects for Tom and for the native agent. Server only.
+import { aiAllowed } from '@/aglabs/billing/ledger'
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { decrypt } from '@/lib/whatsapp/encryption';
 import { AiKeyUnreadableError } from '@/lib/ai/config';
@@ -61,6 +62,7 @@ export async function loadAttendant(
   db: SupabaseClient,
   accountId: string
 ): Promise<Attendant | null> {
+  if (!aiAllowed(accountId)) return null
   const [{ data, error }, modules] = await Promise.all([
     db.from('aglabs_attendants').select(COLUMNS).eq('account_id', accountId).maybeSingle(),
     accountModules(db, accountId),

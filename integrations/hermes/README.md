@@ -15,10 +15,12 @@ ficam no CRM; o agente nunca recebe chave do Google nem acesso ao banco.
 
 - Falhas de rede não viram "Agenda indisponível" de primeira: a chamada é
   repetida até 3 vezes quando o pedido nem saiu da máquina (DNS, conexão
-  recusada) e, nas ferramentas só de leitura, também em timeout e erro 5xx.
+  recusada) e, nas ferramentas que só leem ou repetem o mesmo status (confirmar, chegou), também em timeout e erro 5xx.
   Marcar, remarcar e desmarcar não repetem depois que o pedido pode ter chegado
   ao CRM, para não duplicar. Cada falha fica no log do perfil
   (`tomcrm_agenda ... attempt n/3 failed`).
+- Datas sem agenda: `instrucoes/agenda-bloqueios.json` no perfil tira esses dias
+  dos horários livres e recusa marcar neles. Sem o arquivo, nada muda.
 - Testes do plugin: `python3 -m unittest discover -s integrations/hermes/tomcrm-agenda`.
 
 Instalação: copiar a pasta para `profiles/<perfil>/plugins/` e reiniciar o

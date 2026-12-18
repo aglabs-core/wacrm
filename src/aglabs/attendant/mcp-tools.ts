@@ -52,6 +52,10 @@ export const AGENDA_TOOLS = [
           maxLength: 500,
           description: 'Resumo para a equipe: modalidade (presencial ou online), objetivo e outros dados combinados.',
         },
+        nascimento: {
+          type: 'string',
+          description: 'Data de nascimento do cliente (AAAA-MM-DD), só se ele informou. Opcional.',
+        },
         profissional,
       },
       required: ['conversa', 'data', 'hora'],
@@ -60,11 +64,30 @@ export const AGENDA_TOOLS = [
   },
   {
     name: 'agenda_meus_agendamentos',
-    description: 'Lista os agendamentos futuros do cliente desta conversa, com os códigos.',
+    description: 'Lista os agendamentos do cliente desta conversa, de hoje em diante, com os códigos e o status (Marcado, Confirmou, Presente ou Ausente).',
     inputSchema: {
       type: 'object',
       properties: { conversa },
       required: ['conversa'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'agenda_localizar',
+    description:
+      'Acha e liga a este cliente um agendamento que a empresa já tinha, pelo nome completo e pelo dia. Use só quando o cliente fala de um agendamento que não aparece na lista dele. Aproveite o nome e o dia que já estão na conversa.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        conversa,
+        nome: {
+          type: 'string',
+          maxLength: 120,
+          description: 'Nome e sobrenome da pessoa que será atendida (pode ser um filho ou familiar do cliente).',
+        },
+        data: { ...data, description: 'Dia do agendamento (AAAA-MM-DD). Se o cliente avisou que chegou, é hoje.' },
+      },
+      required: ['conversa', 'nome', 'data'],
       additionalProperties: false,
     },
   },
@@ -79,8 +102,31 @@ export const AGENDA_TOOLS = [
     },
   },
   {
+    name: 'agenda_confirmar',
+    description:
+      'Registra que o cliente confirmou que vai comparecer ao agendamento (status Confirmou). Use quando ele confirmar presença, por exemplo ao responder um lembrete.',
+    inputSchema: {
+      type: 'object',
+      properties: { conversa, agendamento },
+      required: ['conversa', 'agendamento'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'agenda_chegou',
+    description:
+      'Registra que o cliente chegou para o agendamento de hoje (status Presente). Use quando ele avisar que chegou ou que já está no local, não quando disser que está a caminho.',
+    inputSchema: {
+      type: 'object',
+      properties: { conversa, agendamento },
+      required: ['conversa', 'agendamento'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'agenda_desmarcar',
-    description: 'Desmarca um agendamento do cliente desta conversa.',
+    description:
+      'Desmarca um agendamento do cliente desta conversa: fica com o status Cancelou na Agenda e o horário volta a ficar livre.',
     inputSchema: {
       type: 'object',
       properties: { conversa, agendamento },

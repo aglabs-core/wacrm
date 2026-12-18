@@ -18,6 +18,8 @@ const LEAKS: RegExp[] = [
   /\b(?:tool|function)[ _-]?(?:call|calls|use|result)s?\b/i,
   // Provider failures.
   /\b(?:rate[ _-]?limit|context[ _-]?length|max(?:imum)?[ _-]?tokens|invalid[ _-]?api[ _-]?key|model[ _-]?not[ _-]?found|insufficient[ _-]?quota)\b/i,
+  // Hermes' own notice when a turn is dropped.
+  /\byour request was not processed\b|\bplease (?:try|send it) again\b/i,
   // A reply that is raw JSON.
   /^\s*[[{]\s*"/,
 ];

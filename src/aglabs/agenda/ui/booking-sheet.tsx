@@ -14,7 +14,9 @@ import {
 } from '@/components/ui/select';
 
 const durationLabel = (m: number) =>
-  m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
+  m < 60
+    ? `${m} min`
+    : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
 import {
   Sheet,
   SheetClose,
@@ -23,6 +25,13 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { localInstant, localParts } from '@/aglabs/agenda/time';
+import {
+  ageOn,
+  ATTENDANCE,
+  ATTENDANCE_LABEL,
+  type Attendance,
+} from '@/aglabs/agenda/attendance';
+import { STATUS_DOT, STATUS_TONE, statusOf } from './status-style';
 import type { Booking } from './types';
 
 type Contact = { id: string; name: string | null; phone: string | null };
@@ -34,7 +43,11 @@ export type BookingTarget =
 const durations = [15, 20, 30, 40, 45, 60, 90, 120, 180, 240];
 
 function contactLabel(c: Contact) {
-  return c.name ? (c.phone ? `${c.name} · ${c.phone}` : c.name) : (c.phone ?? 'Contato');
+  return c.name
+    ? c.phone
+      ? `${c.name} · ${c.phone}`
+      : c.name
+    : (c.phone ?? 'Contato');
 }
 
 function ContactPicker({
@@ -53,10 +66,13 @@ function ContactPicker({
     if (q.length < 2) return;
     const abort = new AbortController();
     const timer = setTimeout(() => {
-      fetch(`/api/aglabs/agenda/reservations?contacts=${encodeURIComponent(q)}`, {
-        cache: 'no-store',
-        signal: abort.signal,
-      })
+      fetch(
+        `/api/aglabs/agenda/reservations?contacts=${encodeURIComponent(q)}`,
+        {
+          cache: 'no-store',
+          signal: abort.signal,
+        }
+      )
         .then((r) => (r.ok ? r.json() : { contacts: [] }))
         .then((data: { contacts: Contact[] }) => setResults(data.contacts))
         .catch(() => undefined);
@@ -131,6 +147,8 @@ export function BookingSheet({
   googleCalendar,
   onClose,
   onSaved,
+  onRefresh,
+  onDeleted,
 }: {
   target: BookingTarget | null;
   professionalId: string;
@@ -140,6 +158,10 @@ export function BookingSheet({
   googleCalendar: string | null;
   onClose: () => void;
   onSaved: (message: string) => void;
+  /** Status changed: reload the week but keep the sheet open. */
+  onRefresh?: () => void;
+  /** Deleted: the page keeps it so Ctrl+Z can bring it back. */
+  onDeleted?: (booking: Booking) => void;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
   const [form, setForm] = useState({
@@ -149,7 +171,9 @@ export function BookingSheet({
     time: '',
     duration: defaultDuration,
     contact: null as Contact | null,
+    birth: '',
   });
+  const [attendance, setAttendance] = useState<Attendance>('scheduled');
   const [requestId, setRequestId] = useState('');
   const [status, setStatus] = useState('');
   const [saving, setSaving] = useState(false);
@@ -174,7 +198,9 @@ export function BookingSheet({
         time: parts.time,
         duration: minutes,
         contact: b.contact,
+        birth: b.birth_date ?? '',
       });
+      setAttendance(statusOf(b));
     } else if (target) {
       setForm({
         title: '',
@@ -183,17 +209,22 @@ export function BookingSheet({
         time: target.time ?? '',
         duration: defaultDuration,
         contact: null,
+        birth: '',
       });
+      setAttendance('scheduled');
     }
   }
 
   const editing = target?.mode === 'edit' ? target.booking : null;
   const fromGoogle = editing?.source === 'google';
-  const durationOptions = Array.from(new Set([...durations, form.duration])).sort(
-    (a, b) => a - b
-  );
+  const durationOptions = Array.from(
+    new Set([...durations, form.duration])
+  ).sort((a, b) => a - b);
 
-  async function send(method: 'POST' | 'PATCH' | 'DELETE', body: object) {
+  async function send(
+    method: 'POST' | 'PATCH' | 'DELETE' | 'PUT',
+    body: object
+  ) {
     setSaving(true);
     setStatus('');
     try {
@@ -202,7 +233,9 @@ export function BookingSheet({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string;
+      };
       if (!response.ok) {
         setStatus(data.error ?? 'Não foi possível salvar. Tente novamente.');
         return false;
@@ -216,12 +249,23 @@ export function BookingSheet({
     }
   }
 
-  const sync = googleCalendar ? ` Enviando ao Google Agenda (${googleCalendar}).` : '';
+  async function changeStatus(next: Attendance) {
+    if (!editing || next === attendance || saving) return;
+    if (await send('PUT', { id: editing.id, status: next })) {
+      setAttendance(next);
+      onRefresh?.();
+    }
+  }
+  const cancelled = attendance === 'cancelled';
+  const todayKey = localParts(Date.now(), timeZone).date;
+
+  const sync = googleCalendar
+    ? ` Enviando ao Google Agenda (${googleCalendar}).`
+    : '';
 
   return (
     <Sheet
       open={target !== null}
-      disablePointerDismissal
       onOpenChange={(next, event) => {
         if (saving) {
           event.cancel();
@@ -236,7 +280,11 @@ export function BookingSheet({
         initialFocus={title}
       >
         <div className="border-b px-4 py-4 pr-14 sm:px-5">
-          <SheetTitle ref={title} tabIndex={-1} className="text-lg font-semibold outline-none">
+          <SheetTitle
+            ref={title}
+            tabIndex={-1}
+            className="text-lg font-semibold outline-none"
+          >
             {editing ? 'Agendamento' : 'Novo agendamento'}
           </SheetTitle>
           <SheetDescription>
@@ -273,29 +321,76 @@ export function BookingSheet({
               title: form.title,
               note: form.note,
               contactId: form.contact?.id ?? null,
+              birthDate: form.birth || null,
               startsAt: new Date(start).toISOString(),
               endsAt: new Date(start + form.duration * 60_000).toISOString(),
             };
             const ok = editing
               ? await send('PATCH', { ...body, id: editing.id })
               : await send('POST', { ...body, requestId });
-            if (ok) onSaved((editing ? 'Agendamento atualizado.' : 'Agendamento criado.') + sync);
+            if (ok)
+              onSaved(
+                (editing ? 'Agendamento atualizado.' : 'Agendamento criado.') +
+                  sync
+              );
           }}
         >
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
+            {editing && (
+              <div className="space-y-1.5">
+                <span id="booking-status" className="text-sm font-medium">
+                  Status
+                </span>
+                <div
+                  role="radiogroup"
+                  aria-labelledby="booking-status"
+                  className="flex flex-wrap gap-1.5"
+                >
+                  {ATTENDANCE.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      role="radio"
+                      aria-checked={attendance === s}
+                      disabled={saving}
+                      onClick={() => changeStatus(s)}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-60 ${
+                        attendance === s
+                          ? `border-l-[3px] ${STATUS_TONE[s]}`
+                          : 'border-border text-muted-foreground hover:bg-muted'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`size-2 rounded-full ${STATUS_DOT[s]}`}
+                      />
+                      {ATTENDANCE_LABEL[s]}
+                    </button>
+                  ))}
+                </div>
+                {cancelled && (
+                  <p className="text-muted-foreground text-xs">
+                    Cancelado: o horário ficou livre
+                    {googleCalendar ? ' e saiu do Google Agenda' : ''}. Para
+                    editar, volte o status para Marcado.
+                  </p>
+                )}
+              </div>
+            )}
             {editing?.conflict && (
               <p className="flex gap-2 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
                 <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                Este horário foi marcado no Google por cima de outro agendamento. Remarque um
-                dos dois para resolver.
+                Este horário foi marcado no Google por cima de outro
+                agendamento. Remarque um dos dois para resolver.
               </p>
             )}
             {editing?.sync_state === 'error' && (
               <p role="alert" className="text-destructive text-xs">
-                Não foi possível enviar ao Google: {editing.sync_error ?? 'erro desconhecido'}
+                Não foi possível enviar ao Google:{' '}
+                {editing.sync_error ?? 'erro desconhecido'}
               </p>
             )}
-            <fieldset disabled={saving} className="space-y-4">
+            <fieldset disabled={saving || cancelled} className="space-y-4">
               <label className="flex flex-col gap-1.5 text-sm font-medium">
                 {fromGoogle ? 'Título (no Google)' : 'Serviço ou título'}
                 <Input
@@ -314,6 +409,26 @@ export function BookingSheet({
                   onChange={(contact) => setForm({ ...form, contact })}
                 />
               </div>
+              <label className="flex flex-col gap-1.5 text-sm font-medium">
+                <span>
+                  Data de nascimento{' '}
+                  <span className="text-muted-foreground font-normal">
+                    (opcional)
+                  </span>
+                  {form.birth && form.birth <= todayKey && (
+                    <span className="text-muted-foreground ml-1.5 font-normal">
+                      · {ageOn(form.birth, todayKey)} anos
+                    </span>
+                  )}
+                </span>
+                <Input
+                  type="date"
+                  min="1900-01-01"
+                  max={todayKey}
+                  value={form.birth}
+                  onChange={(e) => setForm({ ...form, birth: e.target.value })}
+                />
+              </label>
               <div className="grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] gap-3">
                 <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium">
                   Data
@@ -339,9 +454,14 @@ export function BookingSheet({
                 <span id="booking-duration">Duração</span>
                 <Select
                   value={String(form.duration)}
-                  onValueChange={(v) => v && setForm({ ...form, duration: Number(v) })}
+                  onValueChange={(v) =>
+                    v && setForm({ ...form, duration: Number(v) })
+                  }
                 >
-                  <SelectTrigger aria-labelledby="booking-duration" className="w-full">
+                  <SelectTrigger
+                    aria-labelledby="booking-duration"
+                    className="w-full"
+                  >
                     <SelectValue>{durationLabel(form.duration)}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
@@ -377,7 +497,10 @@ export function BookingSheet({
             )}
             {confirmCancel ? (
               <div className="flex flex-wrap items-center justify-end gap-2">
-                <span className="mr-auto text-sm">Desmarcar este agendamento?</span>
+                <span className="mr-auto text-sm">
+                  Excluir da Agenda? Para manter o registro, use o status
+                  Cancelou.
+                </span>
                 <Button
                   type="button"
                   variant="outline"
@@ -391,19 +514,24 @@ export function BookingSheet({
                   variant="destructive"
                   disabled={saving}
                   onClick={async () => {
-                    if (editing && (await send('DELETE', { id: editing.id })))
+                    if (editing && (await send('DELETE', { id: editing.id }))) {
+                      onDeleted?.({
+                        ...editing,
+                        attendance_status: attendance,
+                      });
                       onSaved(
-                        'Agendamento cancelado.' +
+                        'Agendamento excluído.' +
                           (googleCalendar ? ' Removendo do Google Agenda.' : '')
                       );
+                    }
                   }}
                 >
-                  {saving ? 'Desmarcando…' : 'Desmarcar'}
+                  {saving ? 'Excluindo…' : 'Excluir'}
                 </Button>
               </div>
             ) : (
               <div className="flex items-center justify-end gap-2">
-                {editing && (
+                {editing && !cancelled && (
                   <Button
                     type="button"
                     variant="ghost"
@@ -411,15 +539,17 @@ export function BookingSheet({
                     disabled={saving}
                     onClick={() => setConfirmCancel(true)}
                   >
-                    <Trash2 className="size-4" /> Desmarcar
+                    <Trash2 className="size-4" /> Excluir
                   </Button>
                 )}
                 <SheetClose
-                  render={<Button type="button" variant="outline" disabled={saving} />}
+                  render={
+                    <Button type="button" variant="outline" disabled={saving} />
+                  }
                 >
                   Fechar
                 </SheetClose>
-                <Button type="submit" disabled={saving}>
+                <Button type="submit" disabled={saving || cancelled}>
                   {saving ? 'Salvando…' : editing ? 'Salvar' : 'Agendar'}
                 </Button>
               </div>
