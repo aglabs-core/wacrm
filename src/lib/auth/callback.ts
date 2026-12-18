@@ -116,8 +116,12 @@ export function parseSupabaseError(
   return errorCode === 'otp_expired' ? 'link_expired' : 'link_invalid';
 }
 
-export function loginFailurePath(reason: CallbackFailure): string {
-  return `${LOGIN_PATH}?error=${reason}`;
+export function loginFailurePath(reason: CallbackFailure, next = ''): string {
+  const params = new URLSearchParams({ error: reason });
+  // Team invitations use 43-character base64url tokens. Login can resume them.
+  const invite = /^\/join\/([A-Za-z0-9_-]{43})$/.exec(next)?.[1];
+  if (invite) params.set('invite', invite);
+  return `${LOGIN_PATH}?${params}`;
 }
 
 /**
