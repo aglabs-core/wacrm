@@ -7,7 +7,8 @@ import { Pencil } from "lucide-react";
 import { useAssistant } from "@/aglabs/assistant/context";
 import { useAssistantChat } from "@/aglabs/assistant/chat";
 import { isRouteWithin } from "@/aglabs/nav";
-import { TASKS } from "@/aglabs/tasks";
+import { useAccountModules } from "@/aglabs/modules/use-modules";
+import { tasksFor } from "@/aglabs/tasks";
 import { useUiMode } from "@/aglabs/ui-mode";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -30,11 +31,12 @@ export function AssistantDock() {
 
 function AssistantPanel() {
   const [open, setOpen] = useState(false);
-  const { profile: { name } } = useAssistant();
+  const { profile: { name }, attendant } = useAssistant();
   const { busy } = useAssistantChat();
+  const modules = useAccountModules();
   const canSend = useCan("send-messages");
   const canEditSettings = useCan("edit-settings");
-  const tasks = TASKS.filter(({ permission }) => {
+  const tasks = tasksFor({ managedAgent: attendant.status === "managed", modules }).filter(({ permission }) => {
     if (permission === "send-messages") return canSend;
     if (permission === "edit-settings") return canEditSettings;
     return true;

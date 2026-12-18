@@ -17,7 +17,8 @@ export default async function OrdersPage({ searchParams }: {
   if (conversationId !== undefined && (typeof conversationId !== "string" || !ORDER_UUID.test(conversationId))) notFound();
   const view: OrdersView = conversationId ? { kind: "conversation", conversationId }
     : params.historico === "hoje" ? { kind: "history" }
-      : { kind: "queue", stage: asQueueStage(typeof params.etapa === "string" ? params.etapa : undefined) };
+      : { kind: "queue", stage: asQueueStage(typeof params.etapa === "string" ? params.etapa : undefined),
+        search: typeof params.q === "string" && params.q.trim() ? params.q.trim().slice(0, 60) : undefined };
   const cursor = readOrderCursor(typeof params.cursor === "string" ? params.cursor : undefined);
   const [orders, handoffs] = await Promise.all([
     listOrders(access.account, view, cursor),

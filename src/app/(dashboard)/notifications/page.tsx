@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { notificationsAccountFilter } from "@/lib/notifications/unread-count";
 import type { Notification } from "@/types";
-import { Bell, BellRing, CheckCheck, Hand, Loader2, UserPlus } from "lucide-react";
+import { Bell, BellRing, CheckCheck, Hand, Loader2, Package, PackageSearch, UserPlus } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -19,6 +19,8 @@ const TYPE_ICON: Record<Notification["type"], typeof Bell> = {
   conversation_assigned: UserPlus,
   agent_handoff_requested: BellRing,
   ai_handoff: Hand, // AG LABS: managed agent handed a conversation to the team
+  order_created: Package, // AG LABS: managed agent recorded an order (Pedidos)
+  order_change_requested: PackageSearch, // AG LABS: a customer asked to change an order
 };
 
 export default function NotificationsPage() {
@@ -145,7 +147,11 @@ export default function NotificationsPage() {
   const handleClick = useCallback(
     (n: Notification) => {
       if (!n.read_at) markRead(n.id);
-      if (n.conversation_id) {
+      // AG LABS: order notices open the order (found by its number in the text).
+      const orderRef = n.type.startsWith('order_') ? /\bP-\d{4,8}\b/.exec(n.body ?? '')?.[0] : undefined;
+      if (orderRef) {
+        router.push(`/pedidos?q=${encodeURIComponent(orderRef)}`);
+      } else if (n.conversation_id) {
         router.push(`/inbox?c=${n.conversation_id}`);
       }
     },

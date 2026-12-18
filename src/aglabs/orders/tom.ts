@@ -30,13 +30,12 @@ export function parseOrderQuestion(text: string): OrderQuestion | null {
   if (/^(?:\/pedidos|pedidos|listar pedidos|quais (?:sao )?os pedidos(?: abertos)?|pedidos abertos)$/.test(query)) return { kind: "list" };
   if (/^(?:pedidos desta conversa|quais (?:sao )?os pedidos desta conversa)$/.test(query)) return { kind: "conversation" };
   if (/^(?:historico de pedidos de hoje|pedidos finalizados hoje)$/.test(query)) return { kind: "history" };
-  const stageQuery = /^(?:(?:quais (?:sao )?(?:os )?)?pedidos(?: estao)?) (novos|aceitos|confirmados|em preparacao|em producao|prontos|em entrega)$/.exec(query)?.[1];
-  if (stageQuery === "novos") return { kind: "list", stage: "novos" };
-  const statuses: Record<string, OrderStatus> = {
-    aceitos: "confirmado", confirmados: "confirmado", "em preparacao": "em_producao",
-    "em producao": "em_producao", prontos: "pronto", "em entrega": "saiu_para_entrega",
+  const stageQuery = /^(?:(?:quais (?:sao )?(?:os )?)?pedidos(?: estao)?) (novos|aceitos|confirmados|em preparacao|em producao|prontos|em entrega|sairam para entrega)$/.exec(query)?.[1];
+  const stages: Record<string, QueueStage> = {
+    novos: "novos", aceitos: "producao", confirmados: "producao", "em preparacao": "producao",
+    "em producao": "producao", prontos: "prontos", "em entrega": "entrega", "sairam para entrega": "entrega",
   };
-  if (stageQuery && statuses[stageQuery]) return { kind: "list", status: statuses[stageQuery] };
+  if (stageQuery && stages[stageQuery]) return { kind: "list", stage: stages[stageQuery] };
   const count = /^quantos pedidos(?: (?:tivemos|temos|recebemos|entraram|chegaram|tem|teve|foram feitos|fizemos|vendemos))?(?: (?:de |do |no |na )?(hoje|ontem|(?:essa|esta|nessa|nesta|na|da) semana|semana|(?:esse|este|nesse|neste|no|do) mes|mes))?(?: ate agora)?$/.exec(query);
   if (count) return { kind: "count", period: PERIOD_WORDS[count[1] ?? "hoje"] };
   const customer = /^(?:(?:qual (?:e |eh )?|como (?:esta|ta) )?(?:o |os |a )?(?:ultimo |status do )?pedidos? (?:da|do|de) (?:cliente )?([a-z][a-z' -]{1,39}?))(?: (?:e|eh|vai ser|sera|foi|esta) (?:pra|para|de) (entrega|entregar|retirada|retirar))?$/.exec(query);
@@ -66,6 +65,11 @@ function money(cents: number, currency: string) {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency }).format(cents / 100);
 }
 
+/** "2026-12-14" → "14/12" (a calendar day, no time zone). */
+function isoDayMonth(day: string) {
+  return `${day.slice(8, 10)}/${day.slice(5, 7)}`;
+}
+
 function dayMonth(iso: string) {
   return new Date(iso).toLocaleDateString("pt-BR", { timeZone: ORDER_TZ, day: "2-digit", month: "2-digit" });
 }
@@ -89,9 +93,11 @@ async function answerCount(account: AccountContext, period: CountPeriod) {
   const total = currencies.size === 1
     ? money(valid.reduce((sum, r) => sum + (r.amount_cents ?? 0), 0), [...currencies][0])
     : null;
+  const unpriced = valid.filter((r) => r.amount_cents === null).length;
   const parts = [
     `${valid.length} ${valid.length === 1 ? "pedido" : "pedidos"} ${range.label}${modes.length ? ` (${modes.join(", ")})` : ""}.`,
-    total ? `Total: ${total}.` : "",
+    total ? `${unpriced ? "Total com valor informado" : "Total"}: ${total}.` : "",
+    unpriced ? `${unpriced} ${unpriced === 1 ? "pedido sem valor informado" : "pedidos sem valor informado"}.` : "",
     cancelled ? `${cancelled} ${cancelled === 1 ? "cancelado" : "cancelados"} fora da conta.` : "",
   ];
   return parts.filter(Boolean).join(" ");
@@ -125,7 +131,13 @@ export async function answerOrderQuestion(account: AccountContext, question: Ord
     const result = await findOrder(account, "reference", question.reference);
     if (!result.ok) return "Não consegui consultar os pedidos agora. Tente novamente.";
     if (!result.row) return `Não encontrei o pedido ${question.reference} nesta empresa.`;
-    return `Pedido ${result.row.reference}: ${ORDER_STATUSES[result.row.status]}.`;
+    const row = result.row;
+    const extra = [
+      row.fulfillment ? MODE_LABEL[row.fulfillment] : null,
+      row.scheduled_date ? `para ${isoDayMonth(row.scheduled_date)}${row.scheduled_slot ? ` ${row.scheduled_slot}` : ""}` : null,
+    ].filter(Boolean).join(" · ");
+    // Stage and logistics only: item details stay in the panel (see parseOrderQuestion).
+    return `Pedido ${row.reference}: ${ORDER_STATUSES[row.status]}${extra ? ` · ${extra}` : ""}.`;
   }
   if (question.kind === "conversation" && (!focus || !ORDER_UUID.test(focus))) {
     return "Abra a conversa no CRM para consultar os pedidos vinculados a ela.";
@@ -136,6 +148,8 @@ export async function answerOrderQuestion(account: AccountContext, question: Ord
   const result = await listOrders(account, selection, undefined, 10);
   if (!result.ok) return "Não consegui consultar os pedidos agora. Tente novamente.";
   if (result.rows.length === 0) return "Não encontrei pedidos para essa consulta nesta empresa.";
-  const rows = result.rows.map((row) => `- ${row.reference}: ${ORDER_STATUSES[row.status]}`).join("\n");
+  const rows = result.rows.map((row) => `- ${row.reference}: ${ORDER_STATUSES[row.status]}${
+    row.scheduled_date ? ` · para ${isoDayMonth(row.scheduled_date)}` : ""}${
+    row.pending_change ? " · alteração para conferir" : ""}`).join("\n");
   return `Pedidos encontrados:\n${rows}${result.next ? "\nHá mais resultados na aba Pedidos." : ""}`;
 }

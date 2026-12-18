@@ -1,0 +1,12 @@
+name: tomcrm-pedidos
+label: Tom CRM — Pedidos
+kind: standalone
+version: 1.1.0
+manifest_version: 2
+requires_hermes: ">=0.23.6"
+description: Pedidos do Tom CRM para o atendente (registrar o pedido confirmado, consultar a etapa e pedir alterações para a equipe conferir). AG LABS.
+author: AG LABS
+provides_tools:
+  - pedidos_registrar
+  - pedidos_do_cliente
+  - pedidos_solicitar_alteracao

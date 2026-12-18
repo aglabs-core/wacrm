@@ -56,9 +56,14 @@ export function buildAttendantContext(args: {
       '- Leve em conta o que a equipe já disse ou combinou: não pergunte de novo o que já foi respondido e não contradiga a equipe. Se a mensagem atual do cliente responde a uma delas, trate como resposta a ela. Se algo depende de confirmação (horário, pedido), confira com as ferramentas antes de afirmar.'
     );
   }
-  if (args.modules.includes('agenda')) {
+  const agenda = args.modules.includes('agenda');
+  const orders = args.modules.includes('orders');
+  if (agenda || orders) {
+    const names = [agenda && 'da Agenda', orders && 'de Pedidos'].filter(Boolean).join(' e ');
+    lines.push(`- Referência da conversa para as ferramentas ${names}: ${args.ref}`);
+  }
+  if (agenda) {
     lines.push(
-      `- Referência da conversa para as ferramentas da Agenda: ${args.ref}`,
       '- Use as ferramentas da Agenda para ver horários livres, marcar, remarcar e desmarcar. Só ofereça horários que a ferramenta devolver e só confirme ao cliente depois que ela responder com sucesso.'
     );
     if (args.bookings?.length)
@@ -71,6 +76,11 @@ export function buildAttendantContext(args: {
       '- Mantenha o status em dia pelo que o cliente disser, sem interrogatório: se ele confirmou que vai, chame agenda_confirmar; se avisou que chegou ou já está no local, chame agenda_chegou (a caminho ainda não é chegada). Chame a ferramenta primeiro e responda depois, em uma mensagem curta. Se já está com esse status, só responda.',
       '- Escolha o agendamento pelo contexto (o do lembrete que ele respondeu, o de hoje se ele chegou, ou o único da lista). Só pergunte qual é se houver mesmo dúvida.',
       '- Se o agendamento de que ele fala não está na lista, chame agenda_localizar com o nome e o dia que já aparecem na conversa ou no cadastro. Só se faltar, pergunte o nome completo, uma única vez. Se não localizar, não pergunte mais nada: agradeça, diga que a equipe vai conferir e passe para a equipe.'
+    );
+  }
+  if (orders) {
+    lines.push(
+      '- Use as ferramentas de Pedidos para registrar o pedido que o cliente confirmou e para consultar a etapa dos pedidos dele. Antes de registrar, repita itens, entrega ou retirada e valor e espere a confirmação. Só diga que o pedido foi registrado depois que a ferramenta responder com sucesso.'
     );
   }
   lines.push(

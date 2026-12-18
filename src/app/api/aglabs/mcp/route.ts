@@ -1,7 +1,8 @@
 // AG LABS: MCP server (streamable HTTP, stateless JSON) for the agents AG
 // LABS manages for a company. Authenticated by an API key of that company
 // carrying the 'aglabs:attendant' scope — a scope the settings screen cannot
-// grant, so only AG LABS issues these keys. Today it serves the Agenda.
+// grant, so only AG LABS issues these keys. It serves the tools of the
+// company's modules (Agenda, Pedidos; docs/aglabs/MODULOS.md).
 import { after } from 'next/server';
 import { NextResponse } from 'next/server';
 import { requireApiKey } from '@/lib/auth/api-context';
@@ -11,7 +12,8 @@ import { boundedJson } from '@/aglabs/agenda/http';
 import { runGoogleSync } from '@/aglabs/agenda/google/sync';
 import { loadAttendant } from '@/aglabs/attendant/config';
 import { ToolError, arrive, book, cancel, confirm, findBooking, listFreeSlots, myBookings, reschedule } from '@/aglabs/attendant/agenda-tools';
-import { AGENDA_TOOLS, ATTENDANT_SCOPE } from '@/aglabs/attendant/mcp-tools';
+import { ATTENDANT_SCOPE, MODULE_TOOLS } from '@/aglabs/attendant/mcp-tools';
+import { customerOrders, registerOrder, requestChange } from '@/aglabs/attendant/orders-tools';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,7 +48,9 @@ export async function POST(request: Request) {
     const attendant = await loadAttendant(db, key.accountId);
     if (!attendant || !attendant.enabled) throw forbidden('No AG LABS agent is enabled for this account');
     // Modules already account for the server switch (accountModules).
-    const agenda = attendant.modules.includes('agenda');
+    const tools: ReadonlyArray<{ name: string }> = attendant.modules.flatMap(
+      (m): ReadonlyArray<{ name: string }> => (m in MODULE_TOOLS ? MODULE_TOOLS[m as keyof typeof MODULE_TOOLS] : [])
+    );
 
     let payload: unknown;
     try {
@@ -76,17 +80,20 @@ export async function POST(request: Request) {
         case 'ping':
           return isNotification ? null : rpcResult(call.id, {});
         case 'tools/list':
-          return rpcResult(call.id, { tools: agenda ? AGENDA_TOOLS : [] });
+          return rpcResult(call.id, { tools });
         case 'tools/call': {
           const name = typeof params.name === 'string' ? params.name : '';
           const args = (params.arguments && typeof params.arguments === 'object' ? params.arguments : {}) as Record<string, unknown>;
-          if (!agenda || !AGENDA_TOOLS.some((t) => t.name === name))
-            return rpcError(call.id, -32602, `Unknown tool: ${name}`);
+          if (!tools.some((t) => t.name === name)) return rpcError(call.id, -32602, `Unknown tool: ${name}`);
+          const orders = name.startsWith('pedidos_');
           const ctx = { db, attendant, now: Date.now() };
           try {
             let text: string;
             let changed: string | null = null;
-            if (name === 'agenda_horarios_livres') text = await listFreeSlots(ctx, args);
+            if (name === 'pedidos_registrar') text = await registerOrder(ctx, args);
+            else if (name === 'pedidos_do_cliente') text = await customerOrders(ctx, args);
+            else if (name === 'pedidos_solicitar_alteracao') text = await requestChange(ctx, args);
+            else if (name === 'agenda_horarios_livres') text = await listFreeSlots(ctx, args);
             else if (name === 'agenda_meus_agendamentos') text = await myBookings(ctx, args);
             else if (name === 'agenda_localizar') text = await findBooking(ctx, args);
             else {
@@ -108,7 +115,12 @@ export async function POST(request: Request) {
               return rpcResult(call.id, { content: [{ type: 'text', text: err.message }], isError: true });
             console.error('[aglabs mcp] tool failed:', name, err);
             return rpcResult(call.id, {
-              content: [{ type: 'text', text: 'Erro interno na Agenda. Passe a conversa para a equipe.' }],
+              content: [
+                {
+                  type: 'text',
+                  text: `Erro interno ${orders ? 'em Pedidos' : 'na Agenda'}. Passe a conversa para a equipe.`,
+                },
+              ],
               isError: true,
             });
           }
