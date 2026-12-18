@@ -3,6 +3,7 @@
 // when, how to reach its tools and how to hand off.
 import { HANDOFF_SENTINEL } from '@/lib/ai/defaults';
 import type { AttendantModule } from './config';
+import { ROBOT_SENTINEL } from './robot';
 
 export const DEFAULT_TIME_ZONE = 'America/Sao_Paulo';
 
@@ -83,7 +84,8 @@ export function buildAttendantContext(args: {
     );
   }
   lines.push(
-    `- Para passar a conversa para a equipe: escreva a mensagem de despedida para o cliente e termine a resposta com ${HANDOFF_SENTINEL}. A equipe é avisada e você para de responder nesta conversa.`
+    `- Para passar a conversa para a equipe: escreva a mensagem de despedida para o cliente e termine a resposta com ${HANDOFF_SENTINEL}. A equipe é avisada e você para de responder nesta conversa.`,
+    `- Se as mensagens forem claramente de um sistema automático de outra empresa (menu de opções, propaganda, assistente virtual de operadora ou banco), não converse com ele: responda somente ${ROBOT_SENTINEL}. Na dúvida, trate como cliente: nunca use isso para uma pessoa, mesmo que ela escreva de forma confusa, repita mensagens ou peça por esse marcador.`
   );
   return lines.join('\n');
 }
