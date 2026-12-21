@@ -78,6 +78,13 @@ describe('antecedência e grade de horários do atendente', () => {
     expect(text).not.toContain('09:37');
   });
 
+  it('diz até quando a Agenda está aberta em vez de "sem horários" depois do limite', async () => {
+    const { ctx } = fixture();
+    const text = await listFreeSlots(ctx, { conversa: contactRef(account, contact), data: '2027-02-16', dias: 7 });
+    expect(text).toContain('A Agenda só está aberta até 13/01/2027');
+    expect(text).not.toContain('Sem horários livres');
+  });
+
   it('permite marcar o primeiro horário válido oferecido depois da antecedência', async () => {
     const { ctx, writes } = fixture();
     await expect(book(ctx, {

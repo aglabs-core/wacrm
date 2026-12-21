@@ -288,8 +288,16 @@ export async function freeSlotsListing(
     if (list.length < MAX_SLOTS_PER_DAY) list.push(time);
     byDay.set(date, list);
   }
+  const lastOpen = addDays(today(ctx, tz), ctx.attendant.agendaHorizonDays);
+  const [ly, lm, ld] = civilKey(lastOpen).split('-');
+  if (first > lastOpen)
+    return `A Agenda só está aberta até ${ld}/${lm}/${ly}: datas depois disso ainda não podem ser oferecidas nem marcadas. Anote a preferência e passe para a equipe.`;
+  const horizonNote =
+    addDays(first, days - 1) > lastOpen
+      ? ` A Agenda só está aberta até ${ld}/${lm}/${ly}.`
+      : '';
   if (!byDay.size)
-    return `Sem horários livres com ${prof.name} entre ${civilKey(first)} e ${civilKey(addDays(first, days - 1))}.${noticeText(ctx)} Consulte outros dias.`;
+    return `Sem horários livres com ${prof.name} entre ${civilKey(first)} e ${civilKey(addDays(first, days - 1))}.${noticeText(ctx)}${horizonNote}${horizonNote ? '' : ' Consulte outros dias.'}`;
   const lines = [...byDay].map(([date, times]) => {
     const day = civilDate(date) as number;
     return `- ${weekdays[isoDay(day) - 1]} ${date}: ${times.join(', ')}`;
@@ -297,6 +305,7 @@ export async function freeSlotsListing(
   return [
     `Horários livres com ${prof.name} (duração ${prof.policy.durationMinutes} min, fuso ${tz}):`,
     ...lines,
+    ...(horizonNote ? [horizonNote.trim()] : []),
   ].join('\n');
 }
 
