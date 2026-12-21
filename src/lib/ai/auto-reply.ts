@@ -311,6 +311,9 @@ async function replyOnce(
 
     // AG LABS: the managed agent says goodbye before handing off.
     if (attendant && (handoff || !text)) {
+      // The goodbye counts as a reply in the team's note ("após 1 resposta",
+      // not "sem responder").
+      let farewell = 0
       if (text) {
         const { data: claimed } = await db.rpc('claim_ai_reply_slot', {
           conversation_id: conversationId,
@@ -318,13 +321,14 @@ async function replyOnce(
         })
         if (claimed === true && (await isAttendantActive(db, accountId))) {
           await engineSendText({ accountId, userId: configOwnerUserId, conversationId, contactId, text, aiGenerated: true })
+          farewell = 1
         }
       }
       await finishAttendantHandoff(db, attendant, {
         conversationId,
         contactId,
         messages,
-        replyCount: conv.ai_reply_count ?? 0,
+        replyCount: (conv.ai_reply_count ?? 0) + farewell,
       })
       return
     }
