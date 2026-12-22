@@ -81,6 +81,7 @@ export const MISS_YOU_DAYS = 60;
 export const FEEDBACK_DAYS = 5;
 /** Per company and cron tick: a burst never leaves the WhatsApp at once. */
 const SENDS_PER_TICK = 8;
+const TICK_MINUTES = 5;
 
 function titleCase(name: string) {
   if (name !== name.toUpperCase()) return name;
@@ -410,6 +411,9 @@ export async function runAgendaMessages(
   now = Date.now()
 ) {
   const result = { sent: 0, failed: 0, skipped: 0 };
+  // Every 5 minutes is enough (up to 8 per company each time) and keeps the
+  // per-minute cron light.
+  if (Math.floor(now / 60_000) % TICK_MINUTES !== 0) return result;
   const companies = await loadCompanies(db);
   for (const company of companies) {
     try {

@@ -63,7 +63,7 @@ describe('agenda automatic messages', () => {
         }),
       }),
     };
-    expect(await runAgendaMessages(db as never, send)).toEqual({
+    expect(await runAgendaMessages(db as never, send, Date.UTC(2026, 11, 22, 13, 0))).toEqual({
       sent: 0,
       failed: 0,
       skipped: 0,
