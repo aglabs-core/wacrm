@@ -34,17 +34,30 @@ const CONNECTION_COLUMNS =
   'account_id,professional_id,status,calendar_id,refresh_token,access_token,access_token_expires_at,sync_token';
 
 class ConnectionChangedError extends Error {
-  constructor() { super('Google connection changed during synchronization'); }
+  constructor() {
+    super('Google connection changed during synchronization');
+  }
 }
 
 /** The encrypted refresh token identifies this connection, including a new
  * consent for the same Google account. Late work must not overwrite its
  * replacement or mark it disconnected. Calendar choice is part of the scope. */
-async function updateConnection(db: SupabaseClient, c: Connection, values: Record<string, unknown>) {
-  let query = db.from('aglabs_agenda_google_connections').update(values)
-    .eq('account_id', c.account_id).eq('professional_id', c.professional_id)
-    .eq('refresh_token', c.refresh_token).eq('status', c.status);
-  query = c.calendar_id === null ? query.is('calendar_id', null) : query.eq('calendar_id', c.calendar_id);
+async function updateConnection(
+  db: SupabaseClient,
+  c: Connection,
+  values: Record<string, unknown>
+) {
+  let query = db
+    .from('aglabs_agenda_google_connections')
+    .update(values)
+    .eq('account_id', c.account_id)
+    .eq('professional_id', c.professional_id)
+    .eq('refresh_token', c.refresh_token)
+    .eq('status', c.status);
+  query =
+    c.calendar_id === null
+      ? query.is('calendar_id', null)
+      : query.eq('calendar_id', c.calendar_id);
   const { data, error } = await query.select('professional_id').maybeSingle();
   if (error) throw error;
   if (!data) throw new ConnectionChangedError();
@@ -53,13 +66,18 @@ async function updateConnection(db: SupabaseClient, c: Connection, values: Recor
 /** Local sync writes share a transaction with the connection check (9037),
  * so a delayed response cannot touch the replacement calendar's rows. */
 async function syncWrite(
-  db: SupabaseClient, c: Connection, operation: 'apply' | 'ack' | 'retry' | 'finish',
+  db: SupabaseClient,
+  c: Connection,
+  operation: 'apply' | 'ack' | 'retry' | 'finish',
   payload: Record<string, unknown>
 ) {
   const { data, error } = await db.rpc('aglabs_agenda_google_sync_current', {
-    p_account_id: c.account_id, p_professional_id: c.professional_id,
-    p_calendar_id: c.calendar_id, p_refresh_token: c.refresh_token,
-    p_operation: operation, p_payload: payload,
+    p_account_id: c.account_id,
+    p_professional_id: c.professional_id,
+    p_calendar_id: c.calendar_id,
+    p_refresh_token: c.refresh_token,
+    p_operation: operation,
+    p_payload: payload,
   });
   if (error) throw error;
   if (data !== true) throw new ConnectionChangedError();
@@ -67,9 +85,12 @@ async function syncWrite(
 
 function message(error: unknown) {
   if (error instanceof GoogleApiError) {
-    if (error.needsReconnect) return 'Acesso ao Google expirou ou foi removido. Reconecte.';
-    if (error.status === 403) return 'Sem permissão para alterar esta agenda no Google.';
-    if (error.status === 429) return 'Google limitou as requisições; nova tentativa em breve.';
+    if (error.needsReconnect)
+      return 'Acesso ao Google expirou ou foi removido. Reconecte.';
+    if (error.status === 403)
+      return 'Sem permissão para alterar esta agenda no Google.';
+    if (error.status === 429)
+      return 'Google limitou as requisições; nova tentativa em breve.';
     return `Google respondeu ${error.status} (${error.reason}).`;
   }
   return 'Falha temporária ao falar com o Google.';
@@ -77,23 +98,31 @@ function message(error: unknown) {
 
 async function markReconnect(db: SupabaseClient, c: Connection) {
   await updateConnection(db, c, {
-      status: 'reconnect_required',
-      access_token: null,
-      access_token_expires_at: null,
-      last_error: 'Acesso ao Google expirou ou foi removido. Reconecte.',
-      updated_at: new Date().toISOString(),
-    });
+    status: 'reconnect_required',
+    access_token: null,
+    access_token_expires_at: null,
+    last_error: 'Acesso ao Google expirou ou foi removido. Reconecte.',
+    updated_at: new Date().toISOString(),
+  });
 }
 
 /** Valid access token, refreshed and stored encrypted when needed. */
-export async function accessToken(db: SupabaseClient, c: Connection, f: Fetch = fetch) {
-  const expires = c.access_token_expires_at ? Date.parse(c.access_token_expires_at) : 0;
-  if (c.access_token && expires > Date.now() + 60_000) return decrypt(c.access_token);
+export async function accessToken(
+  db: SupabaseClient,
+  c: Connection,
+  f: Fetch = fetch
+) {
+  const expires = c.access_token_expires_at
+    ? Date.parse(c.access_token_expires_at)
+    : 0;
+  if (c.access_token && expires > Date.now() + 60_000)
+    return decrypt(c.access_token);
   let tokens;
   try {
     tokens = await refreshAccessToken(decrypt(c.refresh_token), f);
   } catch (error) {
-    if (error instanceof GoogleApiError && error.needsReconnect) await markReconnect(db, c);
+    if (error instanceof GoogleApiError && error.needsReconnect)
+      await markReconnect(db, c);
     throw error;
   }
   const update: Record<string, string> = {
@@ -122,7 +151,12 @@ type PendingRow = {
   updated_at: string;
 };
 
-async function writeEvent(api: CalendarApi, calendar: string, r: PendingRow, db: SupabaseClient) {
+async function writeEvent(
+  api: CalendarApi,
+  calendar: string,
+  r: PendingRow,
+  db: SupabaseClient
+) {
   if (r.cancelled_at) {
     if (r.google_event_id) await api.deleteEvent(calendar, r.google_event_id);
     return null;
@@ -136,7 +170,10 @@ async function writeEvent(api: CalendarApi, calendar: string, r: PendingRow, db:
       .maybeSingle();
     contact = data;
   }
-  const body = { ...eventBody({ ...r, contact }), status: 'confirmed' as const };
+  const body = {
+    ...eventBody({ ...r, contact }),
+    status: 'confirmed' as const,
+  };
   if (r.google_event_id) {
     const patched = await api.patchEvent(calendar, r.google_event_id, body);
     if (patched) return patched;
@@ -180,8 +217,11 @@ export async function pushPending(
     try {
       const event = await writeEvent(api, c.calendar_id!, r, db);
       await syncWrite(db, c, 'ack', {
-        id: r.id, updated_at: r.updated_at, has_event: Boolean(event),
-        event_id: event?.id ?? null, etag: event?.etag ?? null,
+        id: r.id,
+        updated_at: r.updated_at,
+        has_event: Boolean(event),
+        event_id: event?.id ?? null,
+        etag: event?.etag ?? null,
         was_cancelled: Boolean(r.cancelled_at),
       });
       sent += 1;
@@ -194,12 +234,13 @@ export async function pushPending(
       const attempts = r.sync_attempts + 1;
       const delayMin = Math.min(60, 2 ** attempts);
       await syncWrite(db, c, 'retry', {
-          id: r.id, updated_at: r.updated_at,
-          attempts,
-          state: attempts >= MAX_ATTEMPTS ? 'error' : 'pending',
-          next_sync_at: new Date(Date.now() + delayMin * 60_000).toISOString(),
-          error: message(failure),
-        });
+        id: r.id,
+        updated_at: r.updated_at,
+        attempts,
+        state: attempts >= MAX_ATTEMPTS ? 'error' : 'pending',
+        next_sync_at: new Date(Date.now() + delayMin * 60_000).toISOString(),
+        error: message(failure),
+      });
     }
   }
   return sent;
@@ -215,11 +256,18 @@ async function timeZoneOf(db: SupabaseClient, c: Connection) {
   return parsePolicy(data?.scheduling_policy)?.timeZone ?? DEFAULT_ZONE;
 }
 
-async function apply(db: SupabaseClient, c: Connection, event: GoogleEvent, tz: string) {
+async function apply(
+  db: SupabaseClient,
+  c: Connection,
+  event: GoogleEvent,
+  tz: string
+) {
   const change = inbound(event, tz);
   if (change.action === 'skip') return;
   await syncWrite(db, c, 'apply', {
-    event_id: change.eventId, etag: change.etag, crm_id: change.crmId,
+    event_id: change.eventId,
+    etag: change.etag,
+    crm_id: change.crmId,
     kind: change.action === 'upsert' ? change.kind : null,
     starts_at: change.action === 'upsert' ? change.startsAt : null,
     ends_at: change.action === 'upsert' ? change.endsAt : null,
@@ -229,7 +277,11 @@ async function apply(db: SupabaseClient, c: Connection, event: GoogleEvent, tz: 
 }
 
 /** Read Google changes since the last run (or a full window the first time). */
-export async function pullChanges(db: SupabaseClient, c: Connection, api: CalendarApi) {
+export async function pullChanges(
+  db: SupabaseClient,
+  c: Connection,
+  api: CalendarApi
+) {
   const tz = await timeZoneOf(db, c);
   const syncToken = c.sync_token ?? undefined;
   const full = !syncToken;
@@ -240,10 +292,18 @@ export async function pullChanges(db: SupabaseClient, c: Connection, api: Calend
   for (let page = 0; page < 40; page += 1) {
     let result;
     try {
-      result = await api.listEvents(c.calendar_id!, { syncToken, timeMin, pageToken });
+      result = await api.listEvents(c.calendar_id!, {
+        syncToken,
+        timeMin,
+        pageToken,
+      });
     } catch (error) {
       // Expired sync token: start over with a full read.
-      if (error instanceof GoogleApiError && error.status === 410 && syncToken) {
+      if (
+        error instanceof GoogleApiError &&
+        error.status === 410 &&
+        syncToken
+      ) {
         await updateConnection(db, c, { sync_token: null });
         return pullChanges(db, { ...c, sync_token: null }, api);
       }
@@ -259,12 +319,18 @@ export async function pullChanges(db: SupabaseClient, c: Connection, api: Calend
   }
   if (pageToken) return { complete: false }; // Too many changes: resume next run.
   await syncWrite(db, c, 'finish', {
-    sync_token: nextSyncToken ?? null, full_time_min: full ? timeMin : null, seen: [...seen],
+    sync_token: nextSyncToken ?? null,
+    full_time_min: full ? timeMin : null,
+    seen: [...seen],
   });
   return { complete: true };
 }
 
-export async function syncConnection(db: SupabaseClient, c: Connection, f: Fetch = fetch) {
+export async function syncConnection(
+  db: SupabaseClient,
+  c: Connection,
+  f: Fetch = fetch
+) {
   if (c.status !== 'active' || !c.calendar_id) return { skipped: true };
   try {
     const api = calendarApi(await accessToken(db, c, f), f);
@@ -277,7 +343,8 @@ export async function syncConnection(db: SupabaseClient, c: Connection, f: Fetch
       try {
         await updateConnection(db, c, { last_error: message(error) });
       } catch (writeError) {
-        if (writeError instanceof ConnectionChangedError) return { skipped: true };
+        if (writeError instanceof ConnectionChangedError)
+          return { skipped: true };
         throw writeError;
       }
     }
@@ -298,7 +365,9 @@ export async function runGoogleSync(
     .eq('status', 'active')
     .limit(200);
   if (only)
-    query = query.eq('account_id', only.accountId).eq('professional_id', only.professionalId);
+    query = query
+      .eq('account_id', only.accountId)
+      .eq('professional_id', only.professionalId);
   const { data, error } = await query;
   if (error) throw error;
   const connections = (data ?? []) as Connection[];
@@ -306,10 +375,15 @@ export async function runGoogleSync(
   // A revoked company must stop synchronizing too, even when its Google
   // connection remains stored for a later reactivation. The cron has no
   // session, so it must enforce the grant explicitly like the UI and MCP.
-  const grants = await db.from('aglabs_account_modules').select('account_id')
-    .eq('module_key', 'agenda').in('account_id', [...new Set(connections.map((c) => c.account_id))]);
+  const grants = await db
+    .from('aglabs_account_modules')
+    .select('account_id')
+    .eq('module_key', 'agenda')
+    .in('account_id', [...new Set(connections.map((c) => c.account_id))]);
   if (grants.error) throw grants.error;
-  const allowed = new Set((grants.data ?? []).map((g) => g.account_id as string));
+  const allowed = new Set(
+    (grants.data ?? []).map((g) => g.account_id as string)
+  );
   let synced = 0;
   let failed = 0;
   for (const c of connections) {
@@ -352,7 +426,10 @@ export async function detachProfessional(
   const rows = () =>
     db
       .from('aglabs_agenda_reservations')
-      .update({ cancelled_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+      .update({
+        cancelled_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
       .eq('account_id', accountId)
       .eq('professional_id', professionalId);
   await rows().eq('source', 'google').is('cancelled_at', null);

@@ -1,6 +1,11 @@
 // Minimal Google OAuth + Calendar v3 client (server only). Uses fetch so tests
 // can inject a fake implementation.
-import { GOOGLE_SCOPES, callbackUrl, googleClient, googleEndpoints } from './config';
+import {
+  GOOGLE_SCOPES,
+  callbackUrl,
+  googleClient,
+  googleEndpoints,
+} from './config';
 
 export class GoogleApiError extends Error {
   constructor(
@@ -15,7 +20,11 @@ export class GoogleApiError extends Error {
   }
 }
 
-export type GoogleTime = { dateTime?: string; date?: string; timeZone?: string };
+export type GoogleTime = {
+  dateTime?: string;
+  date?: string;
+  timeZone?: string;
+};
 export type GoogleEvent = {
   id: string;
   etag?: string;
@@ -78,7 +87,10 @@ export function authorizationUrl(state: string) {
   return url.toString();
 }
 
-async function tokenRequest(body: Record<string, string>, f: Fetch): Promise<TokenSet> {
+async function tokenRequest(
+  body: Record<string, string>,
+  f: Fetch
+): Promise<TokenSet> {
   const client = googleClient();
   if (!client) throw new Error('Google Agenda não configurado');
   const response = await f(googleEndpoints().token, {
@@ -117,7 +129,10 @@ export function exchangeCode(code: string, f: Fetch = fetch) {
 }
 
 export function refreshAccessToken(refreshToken: string, f: Fetch = fetch) {
-  return tokenRequest({ refresh_token: refreshToken, grant_type: 'refresh_token' }, f);
+  return tokenRequest(
+    { refresh_token: refreshToken, grant_type: 'refresh_token' },
+    f
+  );
 }
 
 /** Best effort: the local connection is removed even if Google is unreachable. */
@@ -139,7 +154,11 @@ export type CalendarApi = ReturnType<typeof calendarApi>;
 
 export function calendarApi(accessToken: string, f: Fetch = fetch) {
   const base = googleEndpoints().api;
-  async function call<T>(path: string, init: RequestInit = {}, ok: number[] = []) {
+  async function call<T>(
+    path: string,
+    init: RequestInit = {},
+    ok: number[] = []
+  ) {
     const response = await f(`${base}${path}`, {
       ...init,
       headers: {
@@ -149,7 +168,8 @@ export function calendarApi(accessToken: string, f: Fetch = fetch) {
       cache: 'no-store',
       signal: AbortSignal.timeout(20_000),
     });
-    if (response.status === 204 || ok.includes(response.status)) return null as T;
+    if (response.status === 204 || ok.includes(response.status))
+      return null as T;
     if (!response.ok) throw await failure(response);
     return (await response.json()) as T;
   }
@@ -159,11 +179,15 @@ export function calendarApi(accessToken: string, f: Fetch = fetch) {
       const out: GoogleCalendar[] = [];
       let pageToken: string | undefined;
       do {
-        const q = new URLSearchParams({ minAccessRole: 'writer', maxResults: '250' });
+        const q = new URLSearchParams({
+          minAccessRole: 'writer',
+          maxResults: '250',
+        });
         if (pageToken) q.set('pageToken', pageToken);
-        const page = await call<{ items?: GoogleCalendar[]; nextPageToken?: string }>(
-          `/users/me/calendarList?${q}`
-        );
+        const page = await call<{
+          items?: GoogleCalendar[];
+          nextPageToken?: string;
+        }>(`/users/me/calendarList?${q}`);
         out.push(...(page.items ?? []));
         pageToken = page.nextPageToken;
       } while (pageToken && out.length < 500);
@@ -201,7 +225,11 @@ export function calendarApi(accessToken: string, f: Fetch = fetch) {
         body: JSON.stringify(event),
       });
     },
-    patchEvent(calendarId: string, eventId: string, event: Partial<GoogleEvent>) {
+    patchEvent(
+      calendarId: string,
+      eventId: string,
+      event: Partial<GoogleEvent>
+    ) {
       return call<GoogleEvent | null>(
         `${cal(calendarId)}/events/${encodeURIComponent(eventId)}`,
         { method: 'PATCH', body: JSON.stringify(event) },

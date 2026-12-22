@@ -8,7 +8,10 @@ export const CRM_PROPERTY = 'tomcrmReservationId';
 /** Deterministic event ID (hex is valid base32hex): a retry after a lost
  * response finds the same event instead of creating a duplicate. */
 export function eventIdFor(reservationId: string) {
-  return createHash('sha256').update(`tomcrm:v1:${reservationId}`).digest('hex').slice(0, 40);
+  return createHash('sha256')
+    .update(`tomcrm:v1:${reservationId}`)
+    .digest('hex')
+    .slice(0, 40);
 }
 
 export type OutboundReservation = {
@@ -50,7 +53,12 @@ export function eventBody(r: OutboundReservation): Partial<GoogleEvent> {
 }
 
 export type Inbound =
-  | { action: 'cancel'; eventId: string; etag: string | null; crmId: string | null }
+  | {
+      action: 'cancel';
+      eventId: string;
+      etag: string | null;
+      crmId: string | null;
+    }
   | {
       action: 'upsert';
       eventId: string;
@@ -78,7 +86,11 @@ export function inWindow(startMs: number, endMs: number, now = Date.now()) {
   return endMs > addDays(now, -31) && startMs < addDays(now, 366);
 }
 
-export function inbound(event: GoogleEvent, timeZone: string, now = Date.now()): Inbound {
+export function inbound(
+  event: GoogleEvent,
+  timeZone: string,
+  now = Date.now()
+): Inbound {
   if (!event.id) return { action: 'skip' };
   const raw = event.extendedProperties?.private?.[CRM_PROPERTY];
   const crmId = raw && uuid.test(raw) ? raw.toLowerCase() : null;
