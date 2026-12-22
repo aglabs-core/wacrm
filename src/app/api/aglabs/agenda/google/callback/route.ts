@@ -6,7 +6,11 @@ import { getCurrentAccount } from '@/lib/auth/account';
 import { hasMinRole } from '@/lib/auth/roles';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { encrypt } from '@/lib/whatsapp/encryption';
-import { activeProfessional, agendaEnabled, hidden } from '@/aglabs/agenda/http';
+import {
+  activeProfessional,
+  agendaEnabled,
+  hidden,
+} from '@/aglabs/agenda/http';
 import { hasAccountModule } from '@/aglabs/modules/account-modules';
 import { calendarApi, exchangeCode } from '@/aglabs/agenda/google/api';
 import { GOOGLE_SCOPES, siteUrl } from '@/aglabs/agenda/google/config';
@@ -22,7 +26,10 @@ function back(req: Request, result: string, professional?: string) {
   if (professional) url.searchParams.set('professional', professional);
   const response = NextResponse.redirect(url, 303);
   response.headers.set('Cache-Control', 'private, no-store');
-  response.cookies.set(NONCE_COOKIE, '', { path: '/api/aglabs/agenda/google', maxAge: 0 });
+  response.cookies.set(NONCE_COOKIE, '', {
+    path: '/api/aglabs/agenda/google',
+    maxAge: 0,
+  });
   return response;
 }
 
@@ -34,7 +41,8 @@ export async function GET(req: Request) {
   if (!state) return back(req, 'expired');
   if (params.get('error')) return back(req, 'cancelled', state.professionalId);
   const code = params.get('code');
-  if (!code || code.length > 2048) return back(req, 'failed', state.professionalId);
+  if (!code || code.length > 2048)
+    return back(req, 'failed', state.professionalId);
   try {
     const ctx = await getCurrentAccount();
     if (
@@ -44,7 +52,10 @@ export async function GET(req: Request) {
       !(await hasAccountModule(ctx, 'agenda'))
     )
       return back(req, 'expired');
-    const professional = await activeProfessional(ctx.accountId, state.professionalId);
+    const professional = await activeProfessional(
+      ctx.accountId,
+      state.professionalId
+    );
     if (!professional) return back(req, 'failed');
     const tokens = await exchangeCode(code);
     // The user can untick permissions on Google's consent screen.
@@ -66,7 +77,9 @@ export async function GET(req: Request) {
       .eq('professional_id', professional.id)
       .maybeSingle();
     // Reconnecting the same Google account keeps the chosen calendar.
-    const keep = Boolean(previous?.calendar_id && previous.google_account === account);
+    const keep = Boolean(
+      previous?.calendar_id && previous.google_account === account
+    );
     if (previous?.calendar_id && !keep)
       await detachProfessional(db, ctx.accountId, professional.id);
     const { error } = await db.from('aglabs_agenda_google_connections').upsert(

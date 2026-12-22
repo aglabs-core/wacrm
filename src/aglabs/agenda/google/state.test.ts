@@ -26,7 +26,13 @@ describe('OAuth state', () => {
     const state = signState({ ...ids, nonce, expiresAt: Date.now() + 60_000 });
     const [payload, sig] = state.split('.');
     const forged = Buffer.from(
-      JSON.stringify(['x', ids.userId, ids.professionalId, Date.now() + 60_000, 'y'])
+      JSON.stringify([
+        'x',
+        ids.userId,
+        ids.professionalId,
+        Date.now() + 60_000,
+        'y',
+      ])
     ).toString('base64url');
     expect(verifyState(`${forged}.${sig}`, nonce)).toBeNull();
     expect(verifyState(`${payload}.${sig}.extra`, nonce)).toBeNull();

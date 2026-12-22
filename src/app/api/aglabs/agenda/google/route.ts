@@ -13,7 +13,11 @@ import {
   json,
   requireAgenda,
 } from '@/aglabs/agenda/http';
-import { calendarApi, revokeToken, GoogleApiError } from '@/aglabs/agenda/google/api';
+import {
+  calendarApi,
+  revokeToken,
+  GoogleApiError,
+} from '@/aglabs/agenda/google/api';
 import { googleConfigured } from '@/aglabs/agenda/google/config';
 import {
   accessToken,
@@ -75,17 +79,25 @@ export async function GET(req: Request) {
     const asked = url.searchParams.get('professional');
     // Without ?professional=, the one the Agenda opens with (Início's tip).
     const professional =
-      asked === null ? await firstActiveProfessional(accountId) : await activeProfessional(accountId, asked);
+      asked === null
+        ? await firstActiveProfessional(accountId)
+        : await activeProfessional(accountId, asked);
     if (!professional) return hidden();
     const c = await load(accountId, professional.id);
     const body: Record<string, unknown> = {
       configured: googleConfigured(),
       canManage: canEditSettings(role),
       connection: view(c),
-      queue: c ? await pending(accountId, professional.id) : { pending: 0, failed: 0 },
+      queue: c
+        ? await pending(accountId, professional.id)
+        : { pending: 0, failed: 0 },
     };
     // Calendar list for the admin choosing where to write.
-    if (url.searchParams.get('calendars') === '1' && canEditSettings(role) && c) {
+    if (
+      url.searchParams.get('calendars') === '1' &&
+      canEditSettings(role) &&
+      c
+    ) {
       try {
         const api = calendarApi(await accessToken(supabaseAdmin(), c));
         body.calendars = (await api.calendars()).map((cal) => ({
@@ -112,7 +124,11 @@ export async function POST(req: Request) {
     const ctx = await requireAgenda('admin');
     if (!ctx) return hidden();
     const { accountId } = ctx;
-    let body: { action?: unknown; professional?: unknown; calendarId?: unknown };
+    let body: {
+      action?: unknown;
+      professional?: unknown;
+      calendarId?: unknown;
+    };
     try {
       body = (await boundedJson(req)) as typeof body;
     } catch {
@@ -134,10 +150,17 @@ export async function POST(req: Request) {
         return json({ error: 'Agenda inválida.' }, 400);
       // Only calendars the account can write to are accepted.
       const api = calendarApi(await accessToken(db, c));
-      const chosen = (await api.calendars()).find((cal) => cal.id === body.calendarId);
-      if (!chosen) return json({ error: 'Agenda não encontrada nesta conta Google.' }, 400);
+      const chosen = (await api.calendars()).find(
+        (cal) => cal.id === body.calendarId
+      );
+      if (!chosen)
+        return json(
+          { error: 'Agenda não encontrada nesta conta Google.' },
+          400
+        );
       const changed = c.calendar_id !== chosen.id;
-      if (changed && c.calendar_id) await detachProfessional(db, accountId, professional.id);
+      if (changed && c.calendar_id)
+        await detachProfessional(db, accountId, professional.id);
       const { error } = await db
         .from('aglabs_agenda_google_connections')
         .update({
@@ -157,11 +180,16 @@ export async function POST(req: Request) {
     }
 
     if (body.action === 'sync') {
-      if (!c || c.status !== 'active') return json({ error: 'Agenda Google não ativa.' }, 409);
+      if (!c || c.status !== 'active')
+        return json({ error: 'Agenda Google não ativa.' }, 409);
       // Failed items get a fresh set of attempts when asked explicitly.
       await db
         .from('aglabs_agenda_reservations')
-        .update({ sync_state: 'pending', next_sync_at: new Date().toISOString(), sync_attempts: 0 })
+        .update({
+          sync_state: 'pending',
+          next_sync_at: new Date().toISOString(),
+          sync_attempts: 0,
+        })
         .eq('account_id', accountId)
         .eq('professional_id', professional.id)
         .eq('sync_state', 'error');

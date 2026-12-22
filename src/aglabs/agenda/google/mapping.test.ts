@@ -72,16 +72,28 @@ describe('inbound', () => {
     });
   });
   it('cancels deleted, free and declined events', () => {
-    expect(inbound({ ...event, status: 'cancelled' }, tz, now).action).toBe('cancel');
-    expect(inbound({ ...event, transparency: 'transparent' }, tz, now).action).toBe('cancel');
+    expect(inbound({ ...event, status: 'cancelled' }, tz, now).action).toBe(
+      'cancel'
+    );
     expect(
-      inbound({ ...event, attendees: [{ self: true, responseStatus: 'declined' }] }, tz, now)
-        .action
+      inbound({ ...event, transparency: 'transparent' }, tz, now).action
+    ).toBe('cancel');
+    expect(
+      inbound(
+        { ...event, attendees: [{ self: true, responseStatus: 'declined' }] },
+        tz,
+        now
+      ).action
     ).toBe('cancel');
   });
   it('recognises events created by the CRM', () => {
     const change = inbound(
-      { ...event, extendedProperties: { private: { [CRM_PROPERTY]: crmId.toUpperCase() } } },
+      {
+        ...event,
+        extendedProperties: {
+          private: { [CRM_PROPERTY]: crmId.toUpperCase() },
+        },
+      },
       tz,
       now
     );
@@ -90,11 +102,17 @@ describe('inbound', () => {
   it('ignores events far outside the kept window', () => {
     expect(
       inbound(
-        { ...event, start: { dateTime: '2029-01-01T10:00:00Z' }, end: { dateTime: '2029-01-01T11:00:00Z' } },
+        {
+          ...event,
+          start: { dateTime: '2029-01-01T10:00:00Z' },
+          end: { dateTime: '2029-01-01T11:00:00Z' },
+        },
         tz,
         now
       ).action
     ).toBe('skip');
-    expect(inbound({ ...event, end: event.start }, tz, now).action).toBe('skip');
+    expect(inbound({ ...event, end: event.start }, tz, now).action).toBe(
+      'skip'
+    );
   });
 });
