@@ -1,7 +1,7 @@
 -- Agenda: mensagens automáticas (aniversário, lembrete, saudades, feedback).
 -- Desligadas por padrão; o texto padrão vive no código até a empresa editar.
 CREATE TABLE public.aglabs_agenda_messages (
-  account_id uuid NOT NULL REFERENCES public.accounts(id) ON DELETE CASCADE,
+  account_id uuid NOT NULL REFERENCES public.accounts(id) ON DELETE RESTRICT,
   kind text NOT NULL
     CONSTRAINT aglabs_agenda_message_kind CHECK (kind IN ('birthday', 'reminder', 'miss_you', 'feedback')),
   enabled boolean NOT NULL DEFAULT false,
@@ -15,7 +15,7 @@ CREATE TABLE public.aglabs_agenda_messages (
 
 -- Um envio por alvo: reservado antes de enviar (no máximo uma vez).
 CREATE TABLE public.aglabs_agenda_message_sends (
-  account_id uuid NOT NULL REFERENCES public.accounts(id) ON DELETE CASCADE,
+  account_id uuid NOT NULL REFERENCES public.accounts(id) ON DELETE RESTRICT,
   kind text NOT NULL,
   target_key text NOT NULL CHECK (length(target_key) BETWEEN 1 AND 120),
   contact_id uuid,
