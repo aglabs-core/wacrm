@@ -2,7 +2,7 @@
 
 // AG LABS: Agenda → Configurações (same style as Tom's settings): Expediente,
 // Regras de agendamento and Mensagens automáticas, each in its own view.
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
   Bell,
@@ -44,7 +44,11 @@ import {
   type SchedulingPolicy,
   type Shift,
 } from '@/aglabs/agenda/policy';
-import type { MessageKind } from '@/aglabs/agenda/messages';
+import {
+  MESSAGE_INFO,
+  MESSAGE_KINDS,
+  type MessageKind,
+} from '@/aglabs/agenda/message-info';
 import type { Week } from './types';
 
 const DAY_NAMES = [
@@ -88,6 +92,25 @@ type Message = {
   body: string;
   enabled: boolean;
 };
+
+// Messages are read once per page and kept here, so opening Configurações
+// shows them at once; each opening still refreshes them quietly.
+let cachedMessages: Message[] | null = null;
+let pendingMessages: Promise<Message[]> | null = null;
+
+function fetchMessages(): Promise<Message[]> {
+  if (pendingMessages) return pendingMessages;
+  pendingMessages = fetch('/api/aglabs/agenda/messages', { cache: 'no-store' })
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error())))
+    .then((data: { messages: Message[] }) => {
+      cachedMessages = data.messages;
+      return data.messages;
+    })
+    .finally(() => {
+      pendingMessages = null;
+    });
+  return pendingMessages;
+}
 
 type View = 'main' | 'hours' | 'rules' | MessageKind;
 
@@ -137,7 +160,17 @@ export function AgendaSettings({
   const [draft, setDraft] = useState<SchedulingPolicy>(initialPolicy);
   const [status, setStatus] = useState('');
   const [saving, setSaving] = useState(false);
-  const [messages, setMessages] = useState<Message[] | null>(null);
+  const [messages, setMessagesState] = useState<Message[] | null>(
+    () => cachedMessages
+  );
+  const setMessages = (
+    next: Message[] | null | ((list: Message[] | null) => Message[] | null)
+  ) =>
+    setMessagesState((list) => {
+      const value = typeof next === 'function' ? next(list) : next;
+      if (value) cachedMessages = value;
+      return value;
+    });
   const [messageError, setMessageError] = useState(false);
   const [body, setBody] = useState('');
   const bodyRef = useRef<HTMLTextAreaElement>(null);
@@ -146,11 +179,22 @@ export function AgendaSettings({
 
   const loadMessages = () => {
     setMessageError(false);
-    fetch('/api/aglabs/agenda/messages', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error())))
-      .then((data: { messages: Message[] }) => setMessages(data.messages))
-      .catch(() => setMessageError(true));
+    fetchMessages()
+      .then((list) => setMessagesState(list))
+      // Keep showing what was already loaded; flag only when there is none.
+      .catch(() => setMessageError(cachedMessages === null));
   };
+
+  // Read them in the background as soon as the Agenda opens.
+  useEffect(() => {
+    if (cachedMessages) return;
+    const timer = window.setTimeout(() => {
+      fetchMessages()
+        .then((list) => setMessagesState(list))
+        .catch(() => undefined);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const go = (next: View) => {
     setStatus('');
@@ -368,11 +412,21 @@ export function AgendaSettings({
                   </button>
                 </p>
               )}
-              {!messages && !messageError && (
-                <p className="text-muted-foreground px-1 text-xs">
-                  Carregando…
-                </p>
-              )}
+              {!messages &&
+                !messageError &&
+                MESSAGE_KINDS.map((kind) => (
+                  <Row
+                    key={kind}
+                    icon={MESSAGE_ICONS[kind]}
+                    label={MESSAGE_INFO[kind].label}
+                    hint={MESSAGE_INFO[kind].description}
+                  >
+                    <span
+                      aria-hidden
+                      className="bg-muted h-5 w-[5.5rem] animate-pulse rounded-full"
+                    />
+                  </Row>
+                ))}
               {messages?.map((m) => (
                 <Row
                   key={m.kind}

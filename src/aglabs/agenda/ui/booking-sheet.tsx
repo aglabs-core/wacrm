@@ -168,7 +168,36 @@ function TitleField({
   );
 }
 
-/** Opens the patient's conversation with the reminder ready in the composer. */
+type ReminderResult =
+  | { ok: true; conversationId: string; text: string }
+  | { ok: false; error: string };
+
+const REMINDER_FAILED = 'Não foi possível preparar o lembrete.';
+
+async function loadReminder(id: string): Promise<ReminderResult> {
+  try {
+    const r = await fetch(
+      `/api/aglabs/agenda/messages/reminder?id=${encodeURIComponent(id)}`,
+      { cache: 'no-store' }
+    );
+    const data = (await r.json().catch(() => ({}))) as {
+      conversationId?: string;
+      text?: string;
+      error?: string;
+    };
+    if (!r.ok || !data.conversationId || !data.text)
+      return { ok: false, error: data.error ?? REMINDER_FAILED };
+    return { ok: true, conversationId: data.conversationId, text: data.text };
+  } catch {
+    return { ok: false, error: REMINDER_FAILED };
+  }
+}
+
+/**
+ * Opens the patient's conversation with the reminder ready in the composer.
+ * The text and the conversation are prepared as soon as the panel opens and
+ * the Inbox is prefetched, so the click only navigates.
+ */
 function ReminderButton({
   booking,
   disabled,
@@ -179,6 +208,48 @@ function ReminderButton({
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const prepared = useRef<Promise<ReminderResult> | null>(null);
+  const contactId = booking.contact?.id ?? null;
+
+  useEffect(() => {
+    prepared.current = null;
+    if (!contactId) return;
+    const pending = loadReminder(booking.id);
+    prepared.current = pending;
+    void pending.then((result) => {
+      if (result.ok && prepared.current === pending)
+        router.prefetch(
+          `/inbox?c=${encodeURIComponent(result.conversationId)}`
+        );
+    });
+  }, [booking.id, booking.starts_at, contactId, router]);
+
+  const open = async () => {
+    setError('');
+    setBusy(true);
+    try {
+      let result = await (prepared.current ?? loadReminder(booking.id));
+      // A failed early read (e.g. the connection blinked) gets one more try.
+      if (!result.ok && result.error === REMINDER_FAILED)
+        result = await loadReminder(booking.id);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      try {
+        sessionStorage.setItem(
+          composerDraftKey(result.conversationId),
+          result.text
+        );
+      } catch {
+        // Private mode: the conversation still opens.
+      }
+      router.push(`/inbox?c=${encodeURIComponent(result.conversationId)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="flex items-center gap-2">
       <Tooltip>
@@ -191,44 +262,7 @@ function ReminderButton({
               aria-label="Enviar lembrete"
               disabled={disabled || busy}
               className="text-[#25D366] hover:text-[#1da851]"
-              onClick={async () => {
-                setError('');
-                setBusy(true);
-                try {
-                  const r = await fetch(
-                    `/api/aglabs/agenda/messages/reminder?id=${encodeURIComponent(booking.id)}`,
-                    {
-                      cache: 'no-store',
-                    }
-                  );
-                  const data = (await r.json().catch(() => ({}))) as {
-                    conversationId?: string;
-                    text?: string;
-                    error?: string;
-                  };
-                  if (!r.ok || !data.conversationId || !data.text) {
-                    setError(
-                      data.error ?? 'Não foi possível preparar o lembrete.'
-                    );
-                    return;
-                  }
-                  try {
-                    sessionStorage.setItem(
-                      composerDraftKey(data.conversationId),
-                      data.text
-                    );
-                  } catch {
-                    // Private mode: the conversation still opens.
-                  }
-                  router.push(
-                    `/inbox?c=${encodeURIComponent(data.conversationId)}`
-                  );
-                } catch {
-                  setError('Não foi possível preparar o lembrete.');
-                } finally {
-                  setBusy(false);
-                }
-              }}
+              onClick={() => void open()}
             />
           }
         >
