@@ -485,6 +485,15 @@ describe('dispatchInboundToAiReply — managed agent', () => {
     expect(h.state.updates.some((u) => 'assigned_agent_id' in u.payload)).toBe(false)
   })
 
+  it('stays quiet on [[SILENCIO]]: no message, no handoff, no pause', async () => {
+    h.loadAttendant.mockResolvedValue(attendant())
+    h.generateReply.mockResolvedValue({ text: '[[SILENCIO]]', handoff: false })
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.finishAttendantHandoff).not.toHaveBeenCalled()
+    expect(h.state.updates.some((u) => 'ai_autoreply_disabled' in u.payload)).toBe(false)
+  })
+
   it('counts the goodbye in the handoff note, and not a reply it never sent', async () => {
     h.loadAttendant.mockResolvedValue(attendant())
     h.generateReply.mockResolvedValue({ text: 'Vou passar para a equipe.', handoff: true })
