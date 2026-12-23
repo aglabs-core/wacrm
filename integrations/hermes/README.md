@@ -40,3 +40,23 @@ mesmo formato (docs/aglabs/MODULOS.md).
 - Datas sem agenda: `instrucoes/agenda-bloqueios.json` no perfil tira esses dias
   dos horários livres e recusa marcar neles. Sem o arquivo, nada muda.
 - Testes do plugin: `python3 -m unittest discover -s integrations/hermes/tomcrm-agenda`.
+
+## Assistente da equipe (`tomcrm-equipe/`)
+
+Plugin para o perfil que conversa com a equipe da empresa (ex.: Bia
+assistente da nutri Gabi, no Telegram), nunca com clientes. Usa uma chave
+própria, de escopo `aglabs:team`, emitida por
+`scripts/aglabs/team-assistant-key.mjs` (a do atendimento não serve, e uma
+chave com os dois escopos é recusada).
+
+- Lê a Agenda (`equipe_agenda`, `equipe_horarios_livres`) e as conversas
+  (`equipe_pacientes`, `equipe_conversa`).
+- `equipe_mensagem_paciente` envia uma mensagem a um paciente em nome do
+  atendimento, em dois passos: `propor` e, só num turno seguinte (depois da
+  confirmação da pessoa), `enviar`. O código vale 30 min e uma vez. Por padrão
+  a conversa volta para o agente de atendimento, que continua quando o paciente
+  responder. O CRM limita a 20 envios por hora por empresa e não repete o
+  mesmo texto à mesma conversa em 10 min.
+- `.env` do perfil: `TOMCRM_MCP_URL`, `TOMCRM_TEAM_KEY` e, opcional,
+  `TOMCRM_BLOCKS_FILE` (o `agenda-bloqueios.json` do atendimento).
+- Testes: `python3 -m unittest discover -s integrations/hermes/tomcrm-equipe`.

@@ -468,6 +468,41 @@ function InboxPageInner() {
     [deepLinkConvId, activeConversation?.id]
   );
 
+  // AG LABS: open a deep-linked thread (e.g. the Agenda's reminder button)
+  // as soon as that one row arrives, instead of waiting for the whole list.
+  // handleConversationsLoaded then sees the ref already set and leaves it.
+  useEffect(() => {
+    if (!deepLinkConvId) return;
+    if (autoSelectedForDeepLinkRef.current === deepLinkConvId) return;
+    let cancelled = false;
+    void createClient()
+      .from("conversations")
+      .select(CONVERSATION_SELECT)
+      .eq("id", deepLinkConvId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (cancelled || !data) return;
+        if (autoSelectedForDeepLinkRef.current === deepLinkConvId) return;
+        autoSelectedForDeepLinkRef.current = deepLinkConvId;
+        const fetched = normalizeConversation(data);
+        setConversations((prev) =>
+          prev.some((c) => c.id === fetched.id)
+            ? prev.map((c) =>
+                c.id === fetched.id && c.unread_count > 0
+                  ? { ...c, unread_count: 0 }
+                  : c,
+              )
+            : [{ ...fetched, unread_count: 0 }, ...prev],
+        );
+        setActiveConversation(fetched);
+        setActiveContact(fetched.contact ?? null);
+        setMessages([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [deepLinkConvId]);
+
   const handleSelectConversation = useCallback(
     (conv: Conversation) => {
       // Re-clicking the already-active conversation would clear the

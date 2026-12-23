@@ -3,9 +3,13 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { type AccountContext, requireRole } from '@/lib/auth/account';
 import type { AccountRole } from '@/lib/auth/roles';
-import { hasAccountModule, moduleSwitchedOn } from '@/aglabs/modules/account-modules';
+import {
+  hasAccountModule,
+  moduleSwitchedOn,
+} from '@/aglabs/modules/account-modules';
 
-export const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+export const uuid =
+  /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
 export function json(body: object, status = 200) {
   return NextResponse.json(body, {
@@ -24,7 +28,9 @@ export function agendaEnabled() {
  * the company's grant (aglabs_account_modules). Null means "no Agenda here":
  * answer hidden(), the same 404 a company without the module gets.
  */
-export async function requireAgenda(min: AccountRole): Promise<AccountContext | null> {
+export async function requireAgenda(
+  min: AccountRole
+): Promise<AccountContext | null> {
   if (!agendaEnabled()) return null;
   const ctx = await requireRole(min);
   return (await hasAccountModule(ctx, 'agenda')) ? ctx : null;
@@ -68,7 +74,9 @@ export async function activeProfessional(accountId: string, id: string | null) {
 }
 
 export async function boundedJson(req: Request, max = 8192) {
-  if (!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type') ?? ''))
+  if (
+    !/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type') ?? '')
+  )
     throw new Error('Unsupported content type');
   if (!req.body) throw new Error('Missing body');
   const reader = req.body.getReader();

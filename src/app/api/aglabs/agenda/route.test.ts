@@ -88,7 +88,10 @@ describe('Agenda authorization and persistence boundary', () => {
     mocks.hasModule.mockResolvedValue(false);
     expect((await GET(new Request(endpoint))).status).toBe(404);
     expect((await PUT(update(professional, policy))).status).toBe(404);
-    expect(mocks.hasModule.mock.calls.map(([, module]) => module)).toEqual(['agenda', 'agenda']);
+    expect(mocks.hasModule.mock.calls.map(([, module]) => module)).toEqual([
+      'agenda',
+      'agenda',
+    ]);
     expect(mocks.from).not.toHaveBeenCalled();
   });
   it('rejects malformed or oversized policy before updating', async () => {
@@ -158,7 +161,9 @@ describe('Agenda authorization and persistence boundary', () => {
       ['professional_id', professional],
     ]);
     // Removed bookings stay out; cancelled ones (status Cancelou) stay visible.
-    expect(mocks.or).toHaveBeenCalledWith('cancelled_at.is.null,attendance_status.eq.cancelled');
+    expect(mocks.or).toHaveBeenCalledWith(
+      'cancelled_at.is.null,attendance_status.eq.cancelled'
+    );
     expect(mocks.gt).toHaveBeenCalledWith(
       'ends_at',
       '2026-12-07T03:00:00.000Z'

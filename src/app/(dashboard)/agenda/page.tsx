@@ -3,17 +3,8 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
-import {
-  ChevronLeft,
-  ChevronRight,
-  Loader2,
-  Plus,
-  Settings2,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { ChevronLeft, ChevronRight, Loader2, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import {
   Select,
   SelectContent,
@@ -21,28 +12,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Sheet,
-  SheetTrigger,
-  SheetClose,
-  SheetContent,
-  SheetDescription,
-  SheetTitle,
-} from '@/components/ui/sheet';
 import { useAuth } from '@/hooks/use-auth';
-import {
-  addDays,
-  civilDate,
-  civilKey,
-  parsePolicy,
-  type SchedulingPolicy,
-  type Shift,
-} from '@/aglabs/agenda/policy';
+import { addDays, civilDate, civilKey } from '@/aglabs/agenda/policy';
 import {
   BookingSheet,
   type BookingTarget,
 } from '@/aglabs/agenda/ui/booking-sheet';
 import { GooglePanel } from '@/aglabs/agenda/ui/google-panel';
+import { AgendaSettings } from '@/aglabs/agenda/ui/agenda-settings';
 import { MobileDay, weekDayFor } from '@/aglabs/agenda/ui/mobile-day';
 import { WeekGrid } from '@/aglabs/agenda/ui/week-grid';
 import { moveBooking, restoreBooking } from '@/aglabs/agenda/ui/actions';
@@ -68,341 +45,11 @@ const googleResults: Record<string, [boolean, string]> = {
   expired: [false, 'A conexão expirou. Tente conectar novamente.'],
   failed: [false, 'Não foi possível conectar ao Google. Tente novamente.'],
 };
-const dayNames = [
-  'Segunda',
-  'Terça',
-  'Quarta',
-  'Quinta',
-  'Sexta',
-  'Sábado',
-  'Domingo',
-];
 const shortDate = new Intl.DateTimeFormat('pt-BR', {
   day: '2-digit',
   month: '2-digit',
   timeZone: 'UTC',
 });
-
-function normalizeTime(value: string) {
-  return value.trim().replace(/^(\d{2})(\d{2})$/, '$1:$2');
-}
-
-function PolicyEditor({
-  week,
-  refreshing,
-  onSaved,
-}: {
-  week: Week;
-  refreshing: boolean;
-  onSaved: () => void;
-}) {
-  const title = useRef<HTMLHeadingElement>(null);
-  const initialPolicy = week.policy ?? {
-    timeZone: week.timeZone,
-    durationMinutes: 30,
-    stepMinutes: 15,
-    shifts: [],
-  };
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<SchedulingPolicy>(initialPolicy);
-  const [status, setStatus] = useState('');
-  const [saving, setSaving] = useState(false);
-  const change = (index: number, value: Partial<Shift>) =>
-    setDraft((state) => ({
-      ...state,
-      shifts: state.shifts.map((shift, i) =>
-        i === index ? { ...shift, ...value } : shift
-      ),
-    }));
-
-  return (
-    <Sheet
-      open={open}
-      disablePointerDismissal
-      onOpenChange={(next, event) => {
-        if (saving || (next && refreshing)) {
-          event.cancel();
-          return;
-        }
-        if (next) {
-          setDraft(initialPolicy);
-          setStatus('');
-        }
-        setOpen(next);
-      }}
-    >
-      <SheetTrigger
-        render={
-          <Button
-            type="button"
-            variant="outline"
-            aria-disabled={refreshing}
-            aria-label="Expediente"
-          />
-        }
-      >
-        <Settings2 className="size-4" />
-        <span className="hidden sm:inline">Expediente</span>
-      </SheetTrigger>
-      <SheetContent
-        className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[30rem]"
-        showCloseButton={false}
-        initialFocus={title}
-      >
-        <div className="border-b px-4 py-4 pr-14 sm:px-5 sm:pr-14">
-          <SheetTitle
-            ref={title}
-            tabIndex={-1}
-            className="text-lg font-semibold outline-none"
-          >
-            Configurar expediente
-          </SheetTitle>
-          <SheetDescription>
-            {week.professionals.find((p) => p.id === week.selected)?.name}
-          </SheetDescription>
-          <SheetClose
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className="absolute top-4 right-4"
-                aria-label="Fechar expediente"
-                disabled={saving}
-              />
-            }
-          >
-            <X className="size-4" />
-          </SheetClose>
-        </div>
-        <form
-          className="flex min-h-0 flex-1 flex-col"
-          onSubmit={async (event) => {
-            event.preventDefault();
-            if (saving) return;
-            const policy = parsePolicy({
-              ...draft,
-              timeZone: draft.timeZone.trim(),
-              shifts: draft.shifts.map((shift) => ({
-                ...shift,
-                opens: normalizeTime(shift.opens),
-                closes: normalizeTime(shift.closes),
-              })),
-            });
-            if (!policy) {
-              setStatus(
-                'Confira o fuso e os horários: o início deve vir antes do fim e os turnos não podem se sobrepor.'
-              );
-              return;
-            }
-            setStatus('');
-            setSaving(true);
-            try {
-              const result = await fetch(
-                `/api/aglabs/agenda?professional=${encodeURIComponent(week.selected)}`,
-                {
-                  method: 'PUT',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify(policy),
-                }
-              );
-              if (!result.ok) throw new Error();
-              setOpen(false);
-              onSaved();
-            } catch {
-              setStatus(
-                'Não foi possível salvar o expediente. Seus ajustes continuam aqui; tente novamente.'
-              );
-            } finally {
-              setSaving(false);
-            }
-          }}
-        >
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
-            <fieldset disabled={saving} className="grid grid-cols-2 gap-3">
-              <legend className="mb-2 text-sm font-semibold">
-                Regras de agendamento
-              </legend>
-              <label className="flex min-w-0 flex-col gap-1.5 font-medium">
-                Duração (min)
-                <Input
-                  type="number"
-                  min={5}
-                  max={480}
-                  required
-                  value={draft.durationMinutes || ''}
-                  onChange={(e) =>
-                    setDraft({
-                      ...draft,
-                      durationMinutes: e.target.valueAsNumber || 0,
-                    })
-                  }
-                />
-              </label>
-              <label className="flex min-w-0 flex-col gap-1.5 font-medium">
-                Oferecer a cada (min)
-                <Input
-                  type="number"
-                  min={5}
-                  max={120}
-                  required
-                  value={draft.stepMinutes || ''}
-                  onChange={(e) =>
-                    setDraft({
-                      ...draft,
-                      stepMinutes: e.target.valueAsNumber || 0,
-                    })
-                  }
-                />
-              </label>
-              <label className="col-span-2 flex min-w-0 flex-col gap-1.5 font-medium">
-                Fuso horário
-                <Input
-                  maxLength={80}
-                  required
-                  value={draft.timeZone}
-                  placeholder="America/Sao_Paulo"
-                  onChange={(e) =>
-                    setDraft({ ...draft, timeZone: e.target.value })
-                  }
-                />
-              </label>
-            </fieldset>
-            <fieldset disabled={saving} className="mt-5">
-              <legend className="text-sm font-semibold">
-                Horários da semana
-              </legend>
-              <p className="text-muted-foreground mt-1 mb-2 text-xs">
-                Adicione dois turnos para ter uma pausa. Dias sem turno ficam
-                fechados.
-              </p>
-              <div className="divide-border divide-y rounded-lg border">
-                {dayNames.map((day, index) => {
-                  const shifts = draft.shifts.flatMap((shift, i) =>
-                    shift.day === index + 1 ? [{ shift, i }] : []
-                  );
-                  return (
-                    <div
-                      key={day}
-                      className="px-2.5 py-1.5 sm:px-3"
-                      role="group"
-                      aria-label={day}
-                    >
-                      <div className="flex min-h-7 items-center justify-between gap-2">
-                        <span className="font-medium">{day}</span>
-                        <div className="flex items-center gap-2">
-                          {!shifts.length && (
-                            <span className="text-muted-foreground text-xs">
-                              Fechado
-                            </span>
-                          )}
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-xs"
-                            aria-label={`Adicionar turno: ${day}`}
-                            title={`Adicionar turno: ${day}`}
-                            disabled={draft.shifts.length >= 28}
-                            onClick={() =>
-                              setDraft((state) => ({
-                                ...state,
-                                shifts: [
-                                  ...state.shifts,
-                                  {
-                                    day: index + 1,
-                                    opens: shifts.length ? '' : '08:00',
-                                    closes: shifts.length ? '' : '12:00',
-                                  },
-                                ],
-                              }))
-                            }
-                          >
-                            <Plus className="size-4" />
-                          </Button>
-                        </div>
-                      </div>
-                      {shifts.map(({ shift, i }, order) => (
-                        <div
-                          key={i}
-                          className="mt-1.5 mb-1 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto] items-center gap-1.5 sm:gap-2"
-                        >
-                          <Input
-                            aria-label={`Início: ${day}, turno ${order + 1}`}
-                            required
-                            inputMode="numeric"
-                            maxLength={5}
-                            placeholder="HH:MM"
-                            value={shift.opens}
-                            onChange={(e) =>
-                              change(i, { opens: e.target.value })
-                            }
-                          />
-                          <span
-                            aria-hidden="true"
-                            className="text-muted-foreground"
-                          >
-                            até
-                          </span>
-                          <Input
-                            aria-label={`Fim: ${day}, turno ${order + 1} (HH:MM)`}
-                            required
-                            inputMode="numeric"
-                            maxLength={5}
-                            placeholder="HH:MM"
-                            value={shift.closes}
-                            onChange={(e) =>
-                              change(i, { closes: e.target.value })
-                            }
-                          />
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label={`Remover: ${day}, turno ${order + 1}`}
-                            onClick={() =>
-                              setDraft((state) => ({
-                                ...state,
-                                shifts: state.shifts.filter((_, j) => i !== j),
-                              }))
-                            }
-                          >
-                            <Trash2 className="size-4" />
-                          </Button>
-                        </div>
-                      ))}
-                    </div>
-                  );
-                })}
-              </div>
-            </fieldset>
-          </div>
-          <div className="bg-popover border-t px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5">
-            {status && (
-              <p role="alert" className="text-destructive mb-2 text-xs">
-                {status}
-              </p>
-            )}
-            <p className="text-muted-foreground mb-2 text-xs">
-              Reservas existentes não serão alteradas.
-            </p>
-            <div className="flex justify-end gap-2">
-              <SheetClose
-                render={
-                  <Button type="button" variant="outline" disabled={saving} />
-                }
-              >
-                Cancelar
-              </SheetClose>
-              <Button type="submit" disabled={saving}>
-                {saving ? 'Salvando…' : 'Salvar expediente'}
-              </Button>
-            </div>
-          </div>
-        </form>
-      </SheetContent>
-    </Sheet>
-  );
-}
 
 function Calendar({
   account,
@@ -610,12 +257,12 @@ function Calendar({
               onChanged={() => refresh((value) => value + 1)}
             />
             {week.canEdit && (
-              <PolicyEditor
+              <AgendaSettings
                 key={week.selected}
                 week={week}
                 refreshing={result?.key !== key}
                 onSaved={() => {
-                  toast.success('Expediente salvo.');
+                  toast.success('Configurações salvas.');
                   refresh((value) => value + 1);
                 }}
               />

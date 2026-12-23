@@ -1,5 +1,10 @@
 // Signed OAuth state bound to company, user, professional and a browser nonce.
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  timingSafeEqual,
+} from 'node:crypto';
 
 export const STATE_TTL_MS = 10 * 60 * 1000;
 export const NONCE_COOKIE = 'tomcrm_gcal_nonce';

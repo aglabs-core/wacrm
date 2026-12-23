@@ -1,11 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { ageOn, ATTENDANCE, ATTENDANCE_LABEL, birthDate, isAttendance } from './attendance';
+import {
+  ageOn,
+  ATTENDANCE,
+  ATTENDANCE_LABEL,
+  birthDate,
+  isAttendance,
+} from './attendance';
 
 describe('attendance status', () => {
   it('has the five generic statuses with labels', () => {
-    expect(ATTENDANCE).toEqual(['scheduled', 'confirmed', 'present', 'absent', 'cancelled']);
+    expect(ATTENDANCE).toEqual([
+      'scheduled',
+      'confirmed',
+      'present',
+      'absent',
+      'cancelled',
+    ]);
     expect(ATTENDANCE.map((s) => ATTENDANCE_LABEL[s])).toEqual([
-      'Marcado', 'Confirmou', 'Presente', 'Ausente', 'Cancelou',
+      'Marcado',
+      'Confirmou',
+      'Presente',
+      'Ausente',
+      'Cancelou',
     ]);
     expect(isAttendance('present')).toBe(true);
     expect(isAttendance('done')).toBe(false);
@@ -24,7 +40,13 @@ describe('birthDate', () => {
     expect(birthDate('1990-02-28', today)).toBe('1990-02-28');
   });
   it('rejects bad format, impossible dates, the future and before 1900', () => {
-    for (const v of ['28/02/1990', '1990-02-30', '2027-01-01', '1899-12-31', 19900228])
+    for (const v of [
+      '28/02/1990',
+      '1990-02-30',
+      '2027-01-01',
+      '1899-12-31',
+      19900228,
+    ])
       expect(birthDate(v, today)).toBeUndefined();
   });
   it('computes age in whole years', () => {

@@ -56,6 +56,17 @@ describe('attendant context', () => {
     expect(text).toMatch(/não pergunte de novo o que já foi respondido/);
   });
 
+  it('dates team messages and says when to stay quiet', () => {
+    const text = buildAttendantContext({
+      ...base,
+      modules: [],
+      teamMessages: [{ text: 'Me confirma seu nome completo', at: '2026-12-22T01:15:00Z' }],
+    });
+    expect(text).toContain('  • (21/12 22:15) "Me confirma seu nome completo"');
+    expect(text).toContain('[[SILENCIO]]');
+    expect(text).toMatch(/Não passe só para avisar de uma confirmação/);
+  });
+
   it('says nothing about the team when nobody wrote', () => {
     expect(buildAttendantContext({ ...base, modules: [], teamMessages: [] })).not.toMatch(/equipe conversaram/);
   });

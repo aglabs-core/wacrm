@@ -12,6 +12,7 @@ import { safeAttendantReply } from '@/aglabs/attendant/guard' // AG LABS
 import { autoResumeIfIdle } from '@/aglabs/attendant/auto-resume' // AG LABS
 import { loadHandoffSettings } from '@/aglabs/attendant/handoff-settings' // AG LABS
 import { ROBOT_SENTINEL, type RobotReason } from '@/aglabs/attendant/robot' // AG LABS
+import { SILENCE_SENTINEL } from '@/aglabs/attendant/prompt' // AG LABS
 import { checkRobot, freshReplyCount, pauseForRobot } from '@/aglabs/attendant/robot-pause' // AG LABS
 import { withCompanyName } from '@/aglabs/ai/company' // AG LABS
 import { logAiUsage } from './usage'
@@ -268,6 +269,14 @@ async function replyOnce(
       messages,
     })
     const { handoff, usage } = generated
+    // AG LABS: nothing to say and nothing for the team to do (the customer
+    // is answering the team, only thanking, or a company writes to the
+    // clinic): no message, no handoff, no notification (22/12/2026).
+    if (attendant && generated.text?.includes(SILENCE_SENTINEL)) {
+      void logAiUsage(db, { accountId, conversationId, mode: 'auto_reply', provider: config.provider, model: config.model, usage })
+      console.info('[aglabs attendant] silent turn', { conversationId })
+      return
+    }
     // AG LABS: the agent recognised a machine on the other side.
     if (attendant && generated.text?.includes(ROBOT_SENTINEL)) {
       if (await stillEnabled()) await pauseRobot('model')
@@ -311,6 +320,9 @@ async function replyOnce(
 
     // AG LABS: the managed agent says goodbye before handing off.
     if (attendant && (handoff || !text)) {
+      // The goodbye counts as a reply in the team's note ("após 1 resposta",
+      // not "sem responder").
+      let farewell = 0
       if (text) {
         const { data: claimed } = await db.rpc('claim_ai_reply_slot', {
           conversation_id: conversationId,
@@ -318,13 +330,14 @@ async function replyOnce(
         })
         if (claimed === true && (await isAttendantActive(db, accountId))) {
           await engineSendText({ accountId, userId: configOwnerUserId, conversationId, contactId, text, aiGenerated: true })
+          farewell = 1
         }
       }
       await finishAttendantHandoff(db, attendant, {
         conversationId,
         contactId,
         messages,
-        replyCount: conv.ai_reply_count ?? 0,
+        replyCount: (conv.ai_reply_count ?? 0) + farewell,
       })
       return
     }

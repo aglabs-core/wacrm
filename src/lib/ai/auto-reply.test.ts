@@ -485,6 +485,26 @@ describe('dispatchInboundToAiReply — managed agent', () => {
     expect(h.state.updates.some((u) => 'assigned_agent_id' in u.payload)).toBe(false)
   })
 
+  it('stays quiet on [[SILENCIO]]: no message, no handoff, no pause', async () => {
+    h.loadAttendant.mockResolvedValue(attendant())
+    h.generateReply.mockResolvedValue({ text: '[[SILENCIO]]', handoff: false })
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.finishAttendantHandoff).not.toHaveBeenCalled()
+    expect(h.state.updates.some((u) => 'ai_autoreply_disabled' in u.payload)).toBe(false)
+  })
+
+  it('counts the goodbye in the handoff note, and not a reply it never sent', async () => {
+    h.loadAttendant.mockResolvedValue(attendant())
+    h.generateReply.mockResolvedValue({ text: 'Vou passar para a equipe.', handoff: true })
+    await dispatchInboundToAiReply(ARGS)
+    const withGoodbye = h.finishAttendantHandoff.mock.calls[0][2].replyCount
+    h.finishAttendantHandoff.mockClear()
+    h.generateReply.mockResolvedValue({ text: '⚠️ Error: tool call failed', handoff: false })
+    await dispatchInboundToAiReply(ARGS)
+    expect(withGoodbye).toBe(h.finishAttendantHandoff.mock.calls[0][2].replyCount + 1)
+  })
+
   it('is gated by its own switch, not by the native AI connection', async () => {
     h.loadAttendant.mockResolvedValue(attendant())
     h.isAutoReplyConnectionCurrent.mockResolvedValue(false)

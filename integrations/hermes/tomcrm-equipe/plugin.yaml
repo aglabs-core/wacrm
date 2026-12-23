@@ -1,0 +1,16 @@
+name: tomcrm-equipe
+label: Tom CRM — assistente da equipe
+kind: standalone
+version: 1.0.0
+manifest_version: 2
+requires_hermes: ">=0.23.6"
+description: "Deixa a assistente da equipe (ex.: Bia assistente da nutri Gabi) ver a Agenda e as conversas dos pacientes no Tom CRM e pedir ao atendimento que envie uma mensagem a um paciente, só depois da confirmação. AG LABS."
+author: AG LABS
+provides_tools:
+  - equipe_agenda
+  - equipe_horarios_livres
+  - equipe_pacientes
+  - equipe_conversa
+  - equipe_mensagem_paciente
+provides_hooks:
+  - pre_llm_call
