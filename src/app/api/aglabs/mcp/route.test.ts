@@ -78,7 +78,7 @@ describe('/api/aglabs/mcp scopes', () => {
   });
 
   it('keeps enabled Pedidos tools exclusive to the customer attendant', async () => {
-    modules.list = ['agenda', 'pedidos'];
+    modules.list = ['agenda', 'orders'];
     key.scopes = ['aglabs:attendant'];
     const attendantTools = await names();
     expect(attendantTools).toContain('pedidos_registrar');
