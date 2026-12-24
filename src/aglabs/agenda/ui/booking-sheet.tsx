@@ -1,10 +1,17 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { AlertTriangle, CalendarClock, Search, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
+import { WhatsAppIcon } from './whatsapp-icon';
 import {
   Select,
   SelectContent,
@@ -35,6 +42,242 @@ import { STATUS_DOT, STATUS_TONE, statusOf } from './status-style';
 import type { Booking } from './types';
 
 type Contact = { id: string; name: string | null; phone: string | null };
+
+type PastTitle = {
+  title: string;
+  count: number;
+  durationMinutes: number;
+  birthDate: string | null;
+  contact: Contact | null;
+};
+
+/** Composer draft handed to the Inbox (read once by MessageComposer). */
+export const composerDraftKey = (conversationId: string) =>
+  `aglabs:composer-draft:${conversationId}`;
+
+/** Title field that suggests what was already booked and fills the rest. */
+function TitleField({
+  value,
+  readOnly,
+  onChange,
+  onPick,
+}: {
+  value: string;
+  readOnly: boolean;
+  onChange: (title: string) => void;
+  onPick: (past: PastTitle) => void;
+}) {
+  const [focused, setFocused] = useState(false);
+  const [results, setResults] = useState<PastTitle[]>([]);
+  const [active, setActive] = useState(-1);
+  const q = value.trim();
+  useEffect(() => {
+    if (readOnly || !focused || q.length < 2) return;
+    const abort = new AbortController();
+    const timer = setTimeout(() => {
+      fetch(`/api/aglabs/agenda/reservations?titles=${encodeURIComponent(q)}`, {
+        cache: 'no-store',
+        signal: abort.signal,
+      })
+        .then((r) => (r.ok ? r.json() : { titles: [] }))
+        .then((data: { titles: PastTitle[] }) => {
+          setResults(data.titles);
+          setActive(-1);
+        })
+        .catch(() => undefined);
+    }, 200);
+    return () => {
+      clearTimeout(timer);
+      abort.abort();
+    };
+  }, [q, focused, readOnly]);
+  const shown =
+    focused && q.length >= 2
+      ? results.filter(
+          (r) =>
+            r.title.toLocaleLowerCase('pt-BR') !==
+              q.toLocaleLowerCase('pt-BR') || r.contact
+        )
+      : [];
+  const pick = (past: PastTitle) => {
+    onPick(past);
+    setResults([]);
+    setFocused(false);
+  };
+  return (
+    <div className="relative">
+      <Input
+        maxLength={200}
+        placeholder="Ex.: Avaliação"
+        value={value}
+        readOnly={readOnly}
+        autoComplete="off"
+        role="combobox"
+        aria-expanded={shown.length > 0}
+        aria-autocomplete="list"
+        onFocus={() => setFocused(true)}
+        onBlur={() => setTimeout(() => setFocused(false), 120)}
+        onKeyDown={(e) => {
+          if (!shown.length) return;
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            const step = e.key === 'ArrowDown' ? 1 : -1;
+            setActive((i) => (i + step + shown.length) % shown.length);
+          } else if (e.key === 'Enter' && active >= 0) {
+            e.preventDefault();
+            pick(shown[active]);
+          } else if (e.key === 'Escape') {
+            e.stopPropagation();
+            setFocused(false);
+          }
+        }}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {shown.length > 0 && (
+        <ul
+          role="listbox"
+          aria-label="Já marcados"
+          className="bg-popover absolute z-10 mt-1 max-h-60 w-full overflow-y-auto rounded-md border py-1 shadow-md"
+        >
+          {shown.map((past, i) => (
+            <li key={past.title}>
+              <button
+                type="button"
+                role="option"
+                aria-selected={i === active}
+                className="hover:bg-muted aria-selected:bg-muted flex w-full flex-col px-3 py-1.5 text-left"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => pick(past)}
+              >
+                <span className="truncate text-sm">{past.title}</span>
+                <span className="text-muted-foreground truncate text-xs font-normal">
+                  {[
+                    past.contact ? contactLabel(past.contact) : null,
+                    `${past.durationMinutes} min`,
+                    past.count > 1 ? `${past.count} vezes` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+type ReminderResult =
+  | { ok: true; conversationId: string; text: string }
+  | { ok: false; error: string };
+
+const REMINDER_FAILED = 'Não foi possível preparar o lembrete.';
+
+async function loadReminder(id: string): Promise<ReminderResult> {
+  try {
+    const r = await fetch(
+      `/api/aglabs/agenda/messages/reminder?id=${encodeURIComponent(id)}`,
+      { cache: 'no-store' }
+    );
+    const data = (await r.json().catch(() => ({}))) as {
+      conversationId?: string;
+      text?: string;
+      error?: string;
+    };
+    if (!r.ok || !data.conversationId || !data.text)
+      return { ok: false, error: data.error ?? REMINDER_FAILED };
+    return { ok: true, conversationId: data.conversationId, text: data.text };
+  } catch {
+    return { ok: false, error: REMINDER_FAILED };
+  }
+}
+
+/**
+ * Opens the patient's conversation with the reminder ready in the composer.
+ * The text and the conversation are prepared as soon as the panel opens and
+ * the Inbox is prefetched, so the click only navigates.
+ */
+function ReminderButton({
+  booking,
+  disabled,
+}: {
+  booking: Booking;
+  disabled: boolean;
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const prepared = useRef<Promise<ReminderResult> | null>(null);
+  const contactId = booking.contact?.id ?? null;
+
+  useEffect(() => {
+    prepared.current = null;
+    if (!contactId) return;
+    const pending = loadReminder(booking.id);
+    prepared.current = pending;
+    void pending.then((result) => {
+      if (result.ok && prepared.current === pending)
+        router.prefetch(
+          `/inbox?c=${encodeURIComponent(result.conversationId)}`
+        );
+    });
+  }, [booking.id, booking.starts_at, contactId, router]);
+
+  const open = async () => {
+    setError('');
+    setBusy(true);
+    try {
+      let result = await (prepared.current ?? loadReminder(booking.id));
+      // A failed early read (e.g. the connection blinked) gets one more try.
+      if (!result.ok && result.error === REMINDER_FAILED)
+        result = await loadReminder(booking.id);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      try {
+        sessionStorage.setItem(
+          composerDraftKey(result.conversationId),
+          result.text
+        );
+      } catch {
+        // Private mode: the conversation still opens.
+      }
+      router.push(`/inbox?c=${encodeURIComponent(result.conversationId)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex items-center gap-2">
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              aria-label="Enviar lembrete"
+              disabled={disabled || busy}
+              className="text-[#25D366] hover:text-[#1da851]"
+              onClick={() => void open()}
+            />
+          }
+        >
+          <WhatsAppIcon className="size-4" />
+        </TooltipTrigger>
+        <TooltipContent>Enviar lembrete</TooltipContent>
+      </Tooltip>
+      {error && (
+        <span role="alert" className="text-destructive text-xs">
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}
 
 export type BookingTarget =
   | { mode: 'new'; date: string; time?: string }
@@ -393,12 +636,24 @@ export function BookingSheet({
             <fieldset disabled={saving || cancelled} className="space-y-4">
               <label className="flex flex-col gap-1.5 text-sm font-medium">
                 {fromGoogle ? 'Título (no Google)' : 'Serviço ou título'}
-                <Input
-                  maxLength={200}
-                  placeholder="Ex.: Avaliação"
+                <TitleField
                   value={form.title}
                   readOnly={fromGoogle}
-                  onChange={(e) => setForm({ ...form, title: e.target.value })}
+                  onChange={(value) => setForm({ ...form, title: value })}
+                  onPick={(past) =>
+                    setForm((state) => ({
+                      ...state,
+                      title: past.title,
+                      contact: state.contact ?? past.contact,
+                      birth: state.birth || past.birthDate || '',
+                      duration:
+                        !editing &&
+                        past.durationMinutes >= 5 &&
+                        past.durationMinutes <= 480
+                          ? past.durationMinutes
+                          : state.duration,
+                    }))
+                  }
                 />
               </label>
               <div className="flex flex-col gap-1.5 text-sm font-medium">
@@ -483,6 +738,9 @@ export function BookingSheet({
                   onChange={(e) => setForm({ ...form, note: e.target.value })}
                 />
               </label>
+              {editing && editing.kind === 'booking' && !cancelled && (
+                <ReminderButton booking={editing} disabled={saving} />
+              )}
               <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
                 <CalendarClock className="size-3.5" /> Horários em {timeZone}.
                 {googleCalendar ? ` Sincroniza com ${googleCalendar}.` : ''}

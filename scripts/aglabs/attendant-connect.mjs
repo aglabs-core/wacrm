@@ -57,6 +57,12 @@ if (flag('disconnect')) {
   if (!acc) throw new Error('Empresa não encontrada.');
   await rest(`aglabs_attendants?account_id=eq.${account}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
   await revokeToolsKeys();
+  // The team assistant's key sends through the attendant: it goes too.
+  await rest(`api_keys?account_id=eq.${account}&scopes=cs.{aglabs:team}&revoked_at=is.null`, {
+    method: 'PATCH',
+    headers: { Prefer: 'return=minimal' },
+    body: JSON.stringify({ revoked_at: new Date().toISOString() }),
+  });
   // The native agent answers again under the default name (renamed in Personalizar).
   await rest(`aglabs_assistant?account_id=eq.${account}`, {
     method: 'PATCH',

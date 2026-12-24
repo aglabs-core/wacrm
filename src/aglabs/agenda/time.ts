@@ -37,7 +37,10 @@ function offset(ms: number, timeZone: string) {
 
 /** Instant for a local date and HH:MM. In a DST gap the later offset is used. */
 export function localInstant(date: string, time: string, timeZone: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+    !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)
+  )
     return NaN;
   const wall = Date.parse(`${date}T${time}:00Z`);
   if (!Number.isFinite(wall)) return NaN;

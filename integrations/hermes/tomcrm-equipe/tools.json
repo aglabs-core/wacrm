@@ -1,0 +1,90 @@
+[
+  {
+    "name": "equipe_agenda",
+    "description": "Lista os agendamentos da Agenda a partir de uma data (horário, nome, status). Use para responder sobre o dia, a semana ou um paciente.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "string",
+          "description": "Primeiro dia, AAAA-MM-DD. Padrão: hoje."
+        },
+        "dias": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 14,
+          "description": "Quantos dias (1 a 14). Padrão: 1."
+        },
+        "incluir_cancelados": {
+          "type": "boolean",
+          "description": "Também mostra os desmarcados. Padrão: não."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "equipe_horarios_livres",
+    "description": "Horários livres da Agenda a partir de uma data, respeitando expediente, duração e antecedência. Para achar a vaga mais próxima, comece hoje e avance as datas até encontrar.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "string",
+          "description": "Primeiro dia, AAAA-MM-DD. Padrão: hoje."
+        },
+        "dias": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 14,
+          "description": "Quantos dias (1 a 14). Padrão: 7."
+        },
+        "profissional": {
+          "type": "string",
+          "description": "Id do profissional, só quando houver mais de um."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "equipe_pacientes",
+    "description": "Procura pacientes/clientes pelo nome ou telefone. Devolve a referência da conversa, quem está atendendo (a IA ou a equipe), a última mensagem e os próximos agendamentos.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "busca": {
+          "type": "string",
+          "description": "Nome (ou parte) ou telefone, com pelo menos 3 caracteres."
+        }
+      },
+      "required": [
+        "busca"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "equipe_conversa",
+    "description": "Mostra as últimas mensagens da conversa de um paciente, da mais antiga para a mais recente.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "conversa": {
+          "type": "string",
+          "description": "Referência da conversa do paciente, devolvida por equipe_pacientes."
+        },
+        "limite": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30,
+          "description": "Quantas mensagens (padrão 15)."
+        }
+      },
+      "required": [
+        "conversa"
+      ],
+      "additionalProperties": false
+    }
+  }
+]

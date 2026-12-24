@@ -26,6 +26,7 @@ import { CRM_GUIDE } from '@/aglabs/assistant/guide'
 import { PROTOCOL_PROMPT, parseAnswer, type ChatTurn } from '@/aglabs/assistant/protocol'
 import { parseOperation } from '@/aglabs/assistant/operator-intent'
 import { answerModuleQuestion } from '@/aglabs/modules/tom'
+import { modulesForPrompt } from '@/aglabs/modules/prompt'
 import { prepareOperation } from '@/aglabs/assistant/operator-server'
 import { normalizeLook } from '@/aglabs/assistant/look'
 import { insightTargets, insightsForPrompt, type InsightTargets } from '@/aglabs/sales/insights'
@@ -221,7 +222,7 @@ export async function POST(request: Request) {
     // assistant still answers if they fail.
     const focusId = parseFocus(body)
     const terms = lookupTerms(turns)
-    const [snapshot, insights, focus, found] = await Promise.all([
+    const [snapshot, insights, focus, found, modules] = await Promise.all([
       accountSnapshot(supabase, accountId),
       loadInsightsCached(supabase, accountId).catch((err) => {
         console.error('[aglabs/assistant] insights failed', err)
@@ -236,6 +237,10 @@ export async function POST(request: Request) {
       lookupContacts(supabase, accountId, terms).catch((err): FoundContact[] => {
         console.error('[aglabs/assistant] contact lookup failed', err)
         return []
+      }),
+      modulesForPrompt(account, turns).catch((err) => {
+        console.error('[aglabs/assistant] modules failed', err)
+        return ''
       }),
     ])
     // Drafts and notes may only target conversations and contacts the
@@ -262,6 +267,7 @@ export async function POST(request: Request) {
       insights ? insightsForPrompt(insights) : '',
       focus?.prompt ?? '',
       lookupForPrompt(found, terms),
+      modules,
     ]
       .filter(Boolean)
       .join('\n\n')
