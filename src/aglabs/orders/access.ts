@@ -4,6 +4,7 @@ import {
   type AccountContext,
   ForbiddenError,
   getCurrentAccount,
+  requireRole,
   UnauthorizedError,
 } from "@/lib/auth/account";
 
@@ -14,6 +15,16 @@ export function ordersEnabled(): boolean {
 
 export async function canReadOrders(account: AccountContext): Promise<boolean> {
   return ordersEnabled() && await hasAccountModule(account, "orders");
+}
+
+/**
+ * Gate of the Pedidos write routes: switch on, agent role or above and the
+ * company's grant. Null means "no Pedidos here" (answer 404).
+ */
+export async function requireOrders(): Promise<AccountContext | null> {
+  if (!ordersEnabled()) return null;
+  const account = await requireRole("agent");
+  return (await hasAccountModule(account, "orders")) ? account : null;
 }
 
 type OrdersAccess = { status: "allowed"; account: AccountContext }

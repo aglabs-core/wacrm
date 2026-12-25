@@ -1,7 +1,8 @@
 // AG LABS: MCP server (streamable HTTP, stateless JSON) for the agents AG
 // LABS manages for a company. Authenticated by an API key of that company
 // carrying the 'aglabs:attendant' scope — a scope the settings screen cannot
-// grant, so only AG LABS issues these keys. Today it serves the Agenda.
+// grant, so only AG LABS issues these keys. It serves the enabled modules
+// (Agenda, Pedidos; docs/aglabs/MODULOS.md).
 // A key with the 'aglabs:team' scope instead belongs to the company's own
 // assistant (talks to the team, not to customers) and gets the team tools.
 import { after } from 'next/server';
@@ -23,7 +24,8 @@ import {
   myBookings,
   reschedule,
 } from '@/aglabs/attendant/agenda-tools';
-import { AGENDA_TOOLS, ATTENDANT_SCOPE } from '@/aglabs/attendant/mcp-tools';
+import { ATTENDANT_SCOPE, MODULE_TOOLS } from '@/aglabs/attendant/mcp-tools';
+import { customerOrders, registerOrder, requestChange } from '@/aglabs/attendant/orders-tools';
 import {
   TEAM_AGENDA_TOOLS,
   TEAM_SCOPE,
@@ -89,9 +91,12 @@ export async function POST(request: Request) {
         : TEAM_TOOLS.filter(
             (t) => !TEAM_AGENDA_TOOLS.some((a) => a.name === t.name)
           )
-      : agenda
-        ? AGENDA_TOOLS
-        : [];
+      : attendant.modules.flatMap(
+          (module): ReadonlyArray<{ name: string }> =>
+            module in MODULE_TOOLS
+              ? MODULE_TOOLS[module as keyof typeof MODULE_TOOLS]
+              : []
+        );
 
     let payload: unknown;
     try {
@@ -144,6 +149,7 @@ export async function POST(request: Request) {
           ) as Record<string, unknown>;
           if (!tools.some((t) => t.name === name))
             return rpcError(call.id, -32602, `Unknown tool: ${name}`);
+          const orders = name.startsWith('pedidos_');
           const ctx = { db, attendant, now: Date.now() };
           try {
             let text: string;
@@ -159,7 +165,13 @@ export async function POST(request: Request) {
               else if (name === 'equipe_enviar_pelo_atendimento')
                 text = await teamSendThroughAttendant(ctx, args);
               else return rpcError(call.id, -32602, `Unknown tool: ${name}`);
-            } else if (name === 'agenda_horarios_livres')
+            } else if (name === 'pedidos_registrar')
+              text = await registerOrder(ctx, args);
+            else if (name === 'pedidos_do_cliente')
+              text = await customerOrders(ctx, args);
+            else if (name === 'pedidos_solicitar_alteracao')
+              text = await requestChange(ctx, args);
+            else if (name === 'agenda_horarios_livres')
               text = await listFreeSlots(ctx, args);
             else if (name === 'agenda_meus_agendamentos')
               text = await myBookings(ctx, args);
@@ -194,7 +206,7 @@ export async function POST(request: Request) {
               content: [
                 {
                   type: 'text',
-                  text: 'Erro interno na Agenda. Passe a conversa para a equipe.',
+                  text: `Erro interno ${orders ? 'em Pedidos' : 'na Agenda'}. Passe a conversa para a equipe.`,
                 },
               ],
               isError: true,

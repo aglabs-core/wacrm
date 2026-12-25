@@ -18,8 +18,17 @@ describe('attendant context', () => {
     expect(text).toContain('[[ROBO]]');
     expect(text).not.toContain('c.ref');
   });
-  it('adds the conversation reference only with the Agenda', () => {
-    expect(buildAttendantContext({ ...base, modules: ['agenda'] })).toContain('c.ref');
+  it('adds the conversation reference only with a module that has tools', () => {
+    expect(buildAttendantContext({ ...base, modules: ['agenda'] })).toContain('ferramentas da Agenda: c.ref');
+    expect(buildAttendantContext({ ...base, modules: ['orders'] })).toContain('ferramentas de Pedidos: c.ref');
+    const both = buildAttendantContext({ ...base, modules: ['agenda', 'orders'] });
+    expect(both).toContain('ferramentas da Agenda e de Pedidos: c.ref');
+    expect(both.match(/c\.ref/g)).toHaveLength(1);
+  });
+  it('tells the agent to confirm an order before registering it', () => {
+    const text = buildAttendantContext({ ...base, modules: ['orders'] });
+    expect(text).toContain('espere a confirmação');
+    expect(text).not.toContain('horários livres');
   });
   it('keeps a hostile contact name on one line', () => {
     const text = buildAttendantContext({

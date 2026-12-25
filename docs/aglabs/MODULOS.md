@@ -10,10 +10,9 @@ do atendente são expostas conforme a integração de cada módulo:
 | **Atendente da AG LABS** (Bia, Jasmim…) | As ferramentas já implementadas do módulo no servidor MCP do CRM (`/api/aglabs/mcp`). |
 | **Tom** | Consultas diretas sobre o módulo ("agenda de hoje", "pedidos em produção"), respondidas pelo CRM, sem enviar os dados ao provedor de IA. |
 
-Hoje o MCP oferece as ferramentas da Agenda. Pedidos entrega o painel e as
-consultas do Tom; seu conector e as ferramentas do atendente ainda não fazem
-parte desta versão. No painel do atendente, **Módulos da empresa** abre as
-telas contratadas, sem afirmar que o agente já opera todas elas.
+O MCP oferece as ferramentas da Agenda e de Pedidos. No Hermes, cada módulo
+tem o próprio plugin (`integrations/hermes/tomcrm-<módulo>`): instale os dos
+módulos contratados no perfil do agente.
 
 ## O que liga um módulo
 
@@ -52,6 +51,6 @@ docker exec -i <app> node - < scripts/aglabs/modules.mjs --account <uuid> --disa
 1. **Agente** (se houver): montado e testado no Hermes a partir do template de atendimento.
 2. **Empresa no CRM**: o contratante cria a conta (cadastro ou Google) ou a AG LABS cria e transfere a propriedade depois.
 3. **Módulos**: `modules.mjs --enable …` e, para a Agenda, as profissionais e o expediente.
-4. **Atendente**: `attendant-connect.mjs` liga o agente à empresa e emite a chave das ferramentas (`--new-tools-key`) para o perfil do Hermes ([ATENDENTE.md](./ATENDENTE.md)).
+4. **Atendente**: `attendant-connect.mjs` liga o agente à empresa e emite a chave das ferramentas (`--new-tools-key`) para o perfil do Hermes ([ATENDENTE.md](./ATENDENTE.md)); no perfil, instale o plugin de cada módulo contratado ([integrations/hermes](../../integrations/hermes/README.md)).
 5. **Equipe**: convites por link em Configurações → Equipe. **Administrador** gerencia equipe e configurações; **Agente** atende e usa os módulos; **Visualizador** só consulta.
 6. **Validação** com contato autorizado antes de ligar o atendente para clientes reais.

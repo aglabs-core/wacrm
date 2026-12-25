@@ -64,7 +64,7 @@ function str(value: unknown, max: number): string | null {
   return v && v.length <= max ? v : null;
 }
 
-async function conversation(ctx: Ctx, ref: unknown) {
+export async function conversation(ctx: Ctx, ref: unknown) {
   const found = verifyRef(ctx.attendant.accountId, ref);
   if (!found)
     throw new ToolError(

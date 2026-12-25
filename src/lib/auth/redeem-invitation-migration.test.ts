@@ -25,6 +25,9 @@ const tablesWithoutDomainData = new Set([
   // AG LABS (9022): module grants are access, not customer data; each
   // module's own tables (Agenda, Pedidos) are what the guard protects.
   "aglabs_account_modules",
+  // AG LABS (9038): last native order number. It only exists next to the
+  // orders themselves, which redeem_invitation already guards (9026).
+  "aglabs_order_counters",
 ]);
 
 function accountScopedTables(restrictiveOnly = false): Set<string> {

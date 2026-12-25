@@ -4,7 +4,7 @@ import { getOrdersAccess } from "@/aglabs/orders/access";
 import { ORDER_UUID } from "@/aglabs/orders/domain";
 import { OrderDetail } from "@/aglabs/orders/panel";
 import { OrdersRefresh } from "@/aglabs/orders/refresh";
-import { findOrder } from "@/aglabs/orders/store";
+import { findOrder, orderExtras } from "@/aglabs/orders/store";
 
 export const dynamic = "force-dynamic";
 
@@ -20,5 +20,6 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
     return <div className="space-y-3"><p role="alert">{t("detailError")}</p><OrdersRefresh label={t("refresh")} /></div>;
   }
   if (!result.row) notFound();
-  return <OrderDetail order={result.row} />;
+  const extras = await orderExtras(access.account, result.row);
+  return <OrderDetail order={result.row} extras={extras} />;
 }
