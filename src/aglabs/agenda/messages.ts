@@ -12,6 +12,11 @@ import {
 } from './policy';
 import { localParts } from './time';
 import { ROBOT_NOTE } from '@/aglabs/attendant/robot-pause';
+import {
+  conversationFor,
+  firstMessageBlock,
+  openConversation,
+} from './conversation';
 
 export {
   MESSAGE_INFO,
@@ -277,24 +282,6 @@ async function targetsFor(
   return out;
 }
 
-/** Latest conversation with this contact, unless paused as another company's robot. */
-export async function conversationFor(
-  db: SupabaseClient,
-  accountId: string,
-  contactId: string
-) {
-  const { data, error } = await db
-    .from('conversations')
-    .select('id,ai_handoff_summary')
-    .eq('account_id', accountId)
-    .eq('contact_id', contactId)
-    .order('last_message_at', { ascending: false, nullsFirst: false })
-    .limit(1)
-    .maybeSingle();
-  if (error) throw error;
-  return data as { id: string; ai_handoff_summary: string | null } | null;
-}
-
 async function loadCompanies(db: SupabaseClient): Promise<Company[]> {
   const { data, error } = await db
     .from('aglabs_agenda_messages')
@@ -464,7 +451,7 @@ async function sendOne(
     return status;
   };
   try {
-    const [{ data: contact }, conversation] = await Promise.all([
+    const [{ data: contact }, existing] = await Promise.all([
       db
         .from('contacts')
         .select('name')
@@ -473,7 +460,22 @@ async function sendOne(
         .maybeSingle(),
       conversationFor(db, accountId, target.contactId),
     ]);
-    if (!conversation) return await finish('skipped', 'sem conversa');
+    let conversation = existing;
+    if (!conversation) {
+      // Only the reminder starts a conversation: the patient booked and
+      // expects it. The other kinds go to who already talks to the company.
+      const block =
+        rule.kind === 'reminder'
+          ? await firstMessageBlock(db, accountId, target.contactId)
+          : 'sem conversa';
+      if (block) return await finish('skipped', block);
+      conversation = await openConversation(
+        db,
+        accountId,
+        target.contactId,
+        userId
+      );
+    }
     if ((conversation.ai_handoff_summary ?? '').startsWith(ROBOT_NOTE))
       return await finish('skipped', 'conversa pausada (robô)');
     const r = target.reservation;
@@ -491,7 +493,7 @@ async function sendOne(
       accountId,
       userId,
       conversationId: conversation.id,
-      contactId: target.contactId,
+      contactId: conversation.contact_id,
       text,
     });
     return await finish('sent');
