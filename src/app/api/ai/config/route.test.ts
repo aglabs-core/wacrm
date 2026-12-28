@@ -59,12 +59,17 @@ vi.mock('@/lib/flows/admin-client', () => ({
           maybeSingle: async () => ({ data: h.stored, error: null }),
         }),
       }),
-      update: (patch: Record<string, unknown>) => ({
-        eq: async () => {
-          h.updates.push(patch)
-          return { error: null }
-        },
-      }),
+      update: (patch: Record<string, unknown>) => {
+        const update = {
+          eq: () => update,
+          select: () => update,
+          maybeSingle: async () => {
+            h.updates.push(patch)
+            return { data: h.updated ? { id: 'cfg-1' } : null, error: null }
+          },
+        }
+        return update
+      },
       insert: async () => ({ error: null }),
     }),
   }),

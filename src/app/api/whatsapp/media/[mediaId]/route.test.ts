@@ -50,8 +50,8 @@ vi.mock('@/lib/flows/admin-client', () => ({
     from: () => ({
       select: () => ({
         eq: () => ({
-          single: async () => ({ data: { access_token: 'enc-token' }, error: null }),
-          maybeSingle: async () => ({ data: { access_token: 'enc-token' }, error: null }),
+          single: async () => ({ data: { access_token: 'enc-token', phone_number_id: h.phoneNumberId }, error: null }),
+          maybeSingle: async () => ({ data: { access_token: 'enc-token', phone_number_id: h.phoneNumberId }, error: null }),
         }),
       }),
     }),
