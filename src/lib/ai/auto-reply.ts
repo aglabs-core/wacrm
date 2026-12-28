@@ -135,7 +135,7 @@ async function replyOnce(
     // answers only through it; ai_configs stays Tom's and the native agent's.
     const attendant = await loadAttendant(db, accountId)
     if (attendant && !attendant.active) return
-    const config = attendant ? attendant.ai : await loadAiConfig(db, accountId)
+    const config = attendant ? attendant.ai : await loadAiConfig(accountId)
     if (!config || !config.autoReplyEnabled) return
 
     // Deterministic, user-configured responders win over the LLM — the
@@ -311,7 +311,7 @@ async function replyOnce(
     // With a managed agent they run on Tom's AI, never on the agent's.
     void (async () => {
       const toolConfig = attendant
-        ? await loadAiConfig(db, accountId).catch(() => null)
+        ? await loadAiConfig(accountId).catch(() => null)
         : config
       if (toolConfig) {
         await runAgentTools({ db, accountId, conversationId, contactId, userId: configOwnerUserId, config: toolConfig, messages, reply: text })

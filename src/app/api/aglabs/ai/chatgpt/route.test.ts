@@ -8,27 +8,29 @@ const h = vi.hoisted(() => ({
   poll: vi.fn(),
 }))
 
-vi.mock('@/lib/auth/account', () => ({
-  requireRole: async () => ({
-    accountId: 'acct-1', userId: 'admin-1', supabase: {
-      from: (table: string) => ({
-        select: () => ({ eq: () => ({ maybeSingle: async () => ({
-          data: table === 'ai_configs' && h.configId ? { id: h.configId } : null, error: null,
-        }) }) }),
-        insert: h.insert,
-        update: () => {
-          const chain = {
-            eq: (key: string, value: string) => { h.updateFilters.push([key, value]); return chain },
-            select: () => chain,
-            maybeSingle: async () => ({ data: h.updateResult, error: null }),
-          }
-          return chain
-        },
-      }),
+const db = vi.hoisted(() => ({
+  from: (table: string) => ({
+    select: () => ({ eq: () => ({ maybeSingle: async () => ({
+      data: table === 'ai_configs' && h.configId ? { id: h.configId } : null, error: null,
+    }) }) }),
+    insert: h.insert,
+    update: () => {
+      const chain = {
+        eq: (key: string, value: string) => { h.updateFilters.push([key, value]); return chain },
+        select: () => chain,
+        maybeSingle: async () => ({ data: h.updateResult, error: null }),
+      }
+      return chain
     },
   }),
+}))
+
+vi.mock('@/lib/auth/account', () => ({
+  requireRole: async () => ({ accountId: 'acct-1', userId: 'admin-1', supabase: db }),
   toErrorResponse: () => Response.json({ error: 'error' }, { status: 500 }),
 }))
+// ai_configs is read and written through the service role (upstream 074).
+vi.mock('@/lib/flows/admin-client', () => ({ supabaseAdmin: () => db }))
 vi.mock('@/aglabs/ai/chatgpt', () => ({
   CHATGPT_CODE_TTL_MS: 60_000,
   CHATGPT_DEFAULT_MODEL: 'test-model', CHATGPT_FALLBACK_MODELS: ['test-model'],
