@@ -4,6 +4,7 @@ import { findExistingContact, isUniqueViolation } from '@/lib/contacts/dedupe';
 import { SendMessageError, sendMessageToConversation } from '@/lib/whatsapp/send-message';
 import { hasMinRole, type AccountRole } from '@/lib/auth/roles';
 import { supabaseAdmin } from '@/lib/ai/admin-client';
+import { isBrazilMobileVariant } from '@/lib/whatsapp/br-mobile';
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { lookupContacts, lookupTerms } from './lookup';
 import { foldReference, isReference, parseOperation, type Operation } from './operator-intent';
@@ -52,8 +53,10 @@ async function exactContact(actor: Actor, reference: string): Promise<{ contact?
   const phone = normalizeContactPhone(reference);
   if (phone) {
     const row = await findExistingContact(actor.supabase, actor.accountId, phone);
-    // Do not use phone variants for authorization: the requested number must match.
-    return row && normalizeContactPhone(row.phone) === phone ? { contact: row } : {};
+    // Only the exact number, or the same Brazilian mobile with/without the 9
+    // (one WhatsApp). Other phone variants never authorize a send.
+    const saved = row ? normalizeContactPhone(row.phone) : '';
+    return row && (saved === phone || isBrazilMobileVariant(saved.slice(1), phone.slice(1))) ? { contact: row } : {};
   }
   const key = foldReference(reference);
   if (!key || key.length > 120 || !/^[\p{L}\p{N} .'-]+$/u.test(key)) return {};
@@ -95,7 +98,18 @@ async function lastReference(actor: Actor, turns: ChatTurn[]) {
   return {};
 }
 
-export async function prepareOperation(actor: Actor, op: Operation, turns: ChatTurn[], compose?: (instruction: string) => Promise<string>) {
+/** A message the model proposed: always waits for the person's click. */
+export async function prepareSend(actor: Actor, contactId: string, text: string, imageUrl?: string) {
+  const { data, error } = await actor.supabase.from('contacts').select('id, name, phone').eq('account_id', actor.accountId).eq('id', contactId).maybeSingle();
+  if (error) throw error;
+  const phone = data ? normalizeContactPhone(data.phone) : '';
+  if (!data || !phone) return null;
+  const proposal = card(actor, { kind: 'send', text, contactId, contactName: data.name || phone, phone, ...(imageUrl && { imageUrl }) }, '', false);
+  return 'operator' in proposal ? proposal : null;
+}
+
+/** Null: the request is not exact enough for this path; the model answers it. */
+export async function prepareOperation(actor: Actor, op: Operation, turns: ChatTurn[], compose?: (instruction: string) => Promise<string>, imageUrl?: string) {
   const message = (reply: string) => ({ reply, actions: [] });
   if (!canUse(actor, op.kind)) return message(op.kind === 'tag' && actor.role !== 'viewer'
     ? 'Só um administrador pode criar tags.' : 'Seu acesso é somente para leitura.');
@@ -111,6 +125,7 @@ export async function prepareOperation(actor: Actor, op: Operation, turns: ChatT
   const auto = allowed && !inferred;
   const target = !needsContact ? {} : inferred ? await lastReference(actor, turns) : await exactContact(actor, op.who);
   if (target.ambiguous) return message('Pode me passar o telefone ou o nome completo? Encontrei mais de um contato com essa referência.');
+  if (op.kind === 'send' && !target.contact && !op.text) return null;
   if (needsContact && !target.contact) return message('Não identifiquei o contato. Me passe o nome completo ou o número salvo no CRM.');
   if (op.kind === 'send') {
     const contact = target.contact!;
@@ -119,8 +134,8 @@ export async function prepareOperation(actor: Actor, op: Operation, turns: ChatT
     const text = op.compose && compose ? (await compose(op.compose)).trim() : op.text;
     // A generated text never auto-sends: only literal user-authored text can.
     const sendNow = auto && !op.compose;
-    if (!text || text.length > 1024) return message(`Qual é o texto exato? Escreva “Envie para ${phone}: [mensagem]” (até 1.024 caracteres).`);
-    return card(actor, { kind: 'send', text, contactId: contact.id, contactName: contact.name || phone, phone },
+    if ((!text && !imageUrl) || text.length > 1024) return message(`Qual é o texto exato? Escreva “Envie para ${phone}: [mensagem]” (até 1.024 caracteres).`);
+    return card(actor, { kind: 'send', text, contactId: contact.id, contactName: contact.name || phone, phone, ...(imageUrl && { imageUrl }) },
       sendNow ? 'Vou enviar a mensagem abaixo.' : 'Confira o destinatário e o texto antes de enviar.', sendNow);
   }
   let query = actor.supabase.from('deals').select('id, title, updated_at').eq('account_id', actor.accountId).eq('status', 'open');
@@ -178,7 +193,7 @@ export async function applyOperation(actor: Actor, id: string, action: OperatorA
   try {
     const conversationId = await conversationForContact(actor, action.contactId);
     await sendMessageToConversation(actor.supabase, accountId, {
-      conversationId, messageType: 'text', contentText: action.text, senderId: userId,
+      conversationId, messageType: action.imageUrl ? 'image' : 'text', contentText: action.text || null, mediaUrl: action.imageUrl, senderId: userId,
       expectedRecipient: { contactId: action.contactId, phone: action.phone.slice(1) },
     });
     const href = `/inbox?c=${conversationId}`;

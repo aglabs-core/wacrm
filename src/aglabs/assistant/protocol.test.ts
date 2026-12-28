@@ -12,14 +12,14 @@ describe("parseAnswer", () => {
     expect(parseAnswer("Só texto")).toEqual({ reply: "Só texto", actions: [] });
   });
 
-  it("drops malformed or unknown actions and caps at three", () => {
+  it("drops malformed or unknown actions and caps the answer", () => {
     const actions = [
       { kind: "delete_everything" },
       { kind: "quick_reply", title: "", text: "x" },
-      ...Array.from({ length: 5 }, (_, i) => ({ kind: "quick_reply", title: `T${i}`, text: "x" })),
+      ...Array.from({ length: 7 }, (_, i) => ({ kind: "quick_reply", title: `T${i}`, text: "x" })),
     ];
     const out = parseAnswer(JSON.stringify({ reply: "ok", actions }));
-    expect(out.actions).toHaveLength(3);
+    expect(out.actions).toHaveLength(5);
     expect(out.actions.every((a) => a.kind === "quick_reply")).toBe(true);
   });
 });

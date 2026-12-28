@@ -45,6 +45,8 @@ import { useLocale, useTranslations } from 'next-intl';
 import { planCustomValueWrites } from '@/lib/contacts/custom-value-writes';
 import { contactHandle } from '@/lib/whatsapp/wa-identity';
 import { parseInternationalPhone } from '@/lib/whatsapp/phone-utils';
+import { withCountryCode } from '@/aglabs/contacts/typed-phone'; // AG LABS
+import { findExistingContact, isUniqueViolation } from '@/lib/contacts/dedupe'; // AG LABS
 import { ContactReferralSourceLine } from '@/components/contacts/contact-referral-source';
 
 interface ContactDetailViewProps {
@@ -214,7 +216,8 @@ export function ContactDetailView({
     // digits-only form the inbound webhook stores — are left alone so a
     // name/email edit is never blocked by the phone field.
     const phoneChanged = editPhone.trim() !== (contact?.phone ?? '');
-    if (phoneChanged && !parseInternationalPhone(editPhone)) {
+    const typedPhone = phoneChanged ? withCountryCode(editPhone) : editPhone.trim(); // AG LABS
+    if (phoneChanged && !parseInternationalPhone(typedPhone)) {
       toast.error(t('toastPhoneNeedsCountryCode'));
       return;
     }
@@ -224,14 +227,18 @@ export function ContactDetailView({
       .from('contacts')
       .update({
         name: editName.trim() || null,
-        phone: editPhone.trim(),
+        phone: typedPhone,
         email: editEmail.trim() || null,
         company: editCompany.trim() || null,
         updated_at: new Date().toISOString(),
       })
       .eq('id', contactId);
 
-    if (error) {
+    // AG LABS: say whose number it is instead of a generic failure
+    if (error && isUniqueViolation(error) && contact?.account_id) {
+      const owner = await findExistingContact(supabase, contact.account_id, typedPhone);
+      toast.error(t('toastPhoneTaken', { name: owner?.name || owner?.phone || typedPhone }));
+    } else if (error) {
       toast.error(t('toastUpdateFailed'));
     } else {
       toast.success(t('toastUpdated'));
