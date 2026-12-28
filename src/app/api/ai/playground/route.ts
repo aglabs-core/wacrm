@@ -71,7 +71,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ reply: text, handoff })
     }
 
-    const config = await loadAiConfig(supabase, accountId, {
+    const config = await loadAiConfig(accountId, {
       requireActive: false,
     }).catch((err) => {
       console.error('[ai/playground] loadAiConfig error:', err)

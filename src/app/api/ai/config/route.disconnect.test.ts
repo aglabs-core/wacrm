@@ -15,6 +15,7 @@ vi.mock('@/lib/auth/account', () => ({
   toErrorResponse: (err: { status?: number }) => Response.json({ error: 'Denied' }, { status: err.status ?? 500 }),
 }))
 vi.mock('@/lib/ai/validate', () => ({ validateAiCredentials: h.validate }))
+vi.mock('@/lib/flows/admin-client', () => ({ supabaseAdmin: () => ({ from: h.from }) }))
 
 import { DELETE, GET } from './route'
 import { POST as testProvider } from '../test/route'
