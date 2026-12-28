@@ -28,7 +28,8 @@ export function parseOperation(input: string): Operation | null {
     return name && name.length <= 60 ? { kind: 'tag', name } : null;
   }
   if (SEND.test(value)) {
-    const [who, ...rest] = value.replace(SEND, '').split(':');
+    const [target, ...rest] = value.replace(SEND, '').split(':');
+    const who = target.replace(/\s+com\s+(?:a|o|esta|este|essa|esse)\s+(?:legenda|texto|mensagem|frase)\s*$/i, '');
     if (GROUP.test(who.trim())) return null;
     if (!rest.length) {
       const draft = who.match(/^(.+?)\s+((?:dizendo|avisando|confirmando|lembrando|perguntando|pedindo)\s+.+)$/i);

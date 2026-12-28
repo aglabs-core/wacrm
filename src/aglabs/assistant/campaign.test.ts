@@ -151,6 +151,7 @@ describe('requests to Tom', () => {
     for (const text of ['Envie para todos os contatos: Feliz Ano Novo', 'mande para a tag VIP: oi', 'envie para os pacientes: oi', 'crie a tag VIP e dispare uma campanha', 'crie a tag VIP, Retorno'])
       expect(parseOperation(text), text).toBeNull();
     expect(parseOperation('crie a tag Vendas e Pós')).toEqual({ kind: 'tag', name: 'Vendas e Pós' });
+    expect(parseOperation('manda essa foto pra Ana Souza com a legenda: Oi')).toMatchObject({ who: 'Ana Souza', text: 'Oi' });
     expect(parseOperation('envie essa imagem para Ana Souza: Feliz Ano Novo')).toEqual({ kind: 'send', who: 'Ana Souza', text: 'Feliz Ano Novo' });
   });
 

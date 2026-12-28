@@ -609,7 +609,7 @@ export function ImportModal({
 
           {/* AG LABS */}
           {parsedRows.length > 0 && !result && (
-            <label className="flex cursor-pointer items-start gap-2 text-sm text-popover-foreground">
+            <label className="mt-3 flex cursor-pointer items-start gap-2 text-sm text-popover-foreground">
               <input
                 type="checkbox"
                 className="accent-primary mt-0.5 size-4"

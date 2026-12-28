@@ -125,7 +125,7 @@ export async function prepareOperation(actor: Actor, op: Operation, turns: ChatT
   const auto = allowed && !inferred;
   const target = !needsContact ? {} : inferred ? await lastReference(actor, turns) : await exactContact(actor, op.who);
   if (target.ambiguous) return message('Pode me passar o telefone ou o nome completo? Encontrei mais de um contato com essa referência.');
-  if (op.kind === 'send' && !target.contact && !op.text) return null;
+  if (op.kind === 'send' && !target.contact) return null;
   if (needsContact && !target.contact) return message('Não identifiquei o contato. Me passe o nome completo ou o número salvo no CRM.');
   if (op.kind === 'send') {
     const contact = target.contact!;
