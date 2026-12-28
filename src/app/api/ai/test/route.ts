@@ -1,6 +1,7 @@
 import { aiAllowed } from '@/aglabs/billing/ledger'
 import { NextResponse } from 'next/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
+import { supabaseAdmin } from '@/lib/flows/admin-client'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import { validateAiCredentials } from '@/lib/ai/validate'
@@ -22,7 +23,7 @@ const t = getT('Api')
  */
 export async function POST(request: Request) {
   try {
-    const { supabase, accountId, userId } = await requireRole('admin')
+    const { accountId, userId } = await requireRole('admin')
     if (!aiAllowed(accountId)) return Response.json({ error: 'Ative o CRM + Tom em Configurações → Plano da empresa.' }, {status:403})
 
     const limit = checkRateLimit(`ai-test:${userId}`, RATE_LIMITS.adminAction)
@@ -52,7 +53,7 @@ export async function POST(request: Request) {
     const rawKey = provider === 'chatgpt' ? '' : typeof body.api_key === 'string' ? body.api_key.trim() : ''
     let apiKeyPlain = rawKey
     if (!apiKeyPlain || provider === 'openai_compatible') {
-      const { data } = await supabase
+      const { data } = await supabaseAdmin()
         .from('ai_configs')
         .select('api_key, provider, base_url')
         .eq('account_id', accountId)

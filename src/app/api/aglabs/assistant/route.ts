@@ -194,7 +194,7 @@ export async function POST(request: Request) {
     if (operation) {
       const proposal = await prepareOperation({ supabase, accountId, userId, role }, operation, turns, async (instruction) => {
         try {
-          const config = await loadAiConfig(supabase, accountId, { requireActive: false })
+          const config = await loadAiConfig(accountId, { requireActive: false })
           if (!config) return ''
           // No customer text enters the drafting call. The person reviews the draft.
           const draft = await callModel(config, 'Escreva somente o texto de uma mensagem curta de WhatsApp em português do Brasil a partir do pedido. Não invente dados. Não inclua explicações, destinatários nem JSON.', [{ role: 'user', content: instruction }])
@@ -209,7 +209,7 @@ export async function POST(request: Request) {
 
     let config: AiConfig | null
     try {
-      config = await loadAiConfig(supabase, accountId, { requireActive: false })
+      config = await loadAiConfig(accountId, { requireActive: false })
     } catch (err) {
       if (err instanceof AiKeyUnreadableError) {
         return NextResponse.json({ error: 'ai_key_unreadable' }, { status: 409 })

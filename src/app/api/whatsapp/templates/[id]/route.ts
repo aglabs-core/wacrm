@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { supabaseAdmin } from '@/lib/flows/admin-client'
 import {
   ForbiddenError,
   UnauthorizedError,
@@ -146,7 +147,7 @@ export async function PATCH(request: Request, context: TemplateIdContext) {
 
     const local = isLocalTemplateId(existing.meta_template_id) // AG LABS: Evolution template
     if (!isDryRun() && !local) {
-      const { data: config, error: configError } = await supabase
+      const { data: config, error: configError } = await supabaseAdmin()
         .from('whatsapp_config')
         .select('*')
         .eq('account_id', accountId)
@@ -259,7 +260,7 @@ export async function DELETE(_request: Request, context: TemplateIdContext) {
     }
 
     if (existing.meta_template_id && !isDryRun() && !isLocalTemplateId(existing.meta_template_id)) { // AG LABS
-      const { data: config, error: configError } = await supabase
+      const { data: config, error: configError } = await supabaseAdmin()
         .from('whatsapp_config')
         .select('*')
         .eq('account_id', accountId)

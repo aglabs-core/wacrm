@@ -7,6 +7,7 @@ import { aiAllowed } from '@/aglabs/billing/ledger'
 // provider. GET reports the connection and the models it can use.
 import { NextResponse } from 'next/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
+import { supabaseAdmin } from '@/lib/flows/admin-client' // AG LABS: ai_configs secrets are server-only (upstream 074)
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { decrypt, encrypt } from '@/lib/whatsapp/encryption'
 import { AiError } from '@/lib/ai/types'
@@ -51,8 +52,8 @@ function pickModel(requested: unknown, models: string[] | null): string {
 
 export async function GET() {
   try {
-    const { supabase, accountId } = await requireRole('admin')
-    const { data, error } = await supabase
+    const { accountId } = await requireRole('admin')
+    const { data, error } = await supabaseAdmin()
       .from('ai_configs')
       .select('provider, model, api_key')
       .eq('account_id', accountId)
@@ -81,7 +82,7 @@ export async function POST(request: Request) {
     if (body?.action === 'start') {
       const limit = checkRateLimit(`aglabs-chatgpt-start:${userId}`, RATE_LIMITS.adminAction)
       if (!limit.success) return rateLimitResponse(limit)
-      const { data: existing, error } = await supabase
+      const { data: existing, error } = await supabaseAdmin()
         .from('ai_configs').select('id').eq('account_id', accountId).maybeSingle()
       if (error) throw error
       const device = await requestDeviceCode()
@@ -108,7 +109,7 @@ export async function POST(request: Request) {
       }
       if (ticket?.a !== accountId || !(ticket.x > Date.now())) return NextResponse.json({ status: 'expired' })
 
-      const { data: existing, error: readError } = await supabase
+      const { data: existing, error: readError } = await supabaseAdmin()
         .from('ai_configs').select('id').eq('account_id', accountId).maybeSingle()
       if (readError) throw readError
       // An outstanding replacement code can't restore a deleted connection
@@ -127,7 +128,7 @@ export async function POST(request: Request) {
       const apiKey = sealCredential(credential)
 
       if (existing) {
-        const { data: updated, error } = await supabase
+        const { data: updated, error } = await supabaseAdmin()
           .from('ai_configs')
           // Reconnecting must not turn a paused service back on.
           .update({ provider: 'chatgpt', model, base_url: null, api_key: apiKey })
@@ -145,7 +146,7 @@ export async function POST(request: Request) {
           supabase.from('aglabs_assistant').select('business_summary').eq('account_id', accountId).maybeSingle(),
         ])
         const summary = (assistant?.business_summary as string | null)?.trim()
-        const { error } = await supabase.from('ai_configs').insert({
+        const { error } = await supabaseAdmin().from('ai_configs').insert({
           account_id: accountId,
           created_by: userId,
           provider: 'chatgpt',
