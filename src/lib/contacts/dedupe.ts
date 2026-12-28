@@ -5,6 +5,7 @@ import {
   phonesMatch,
   phoneVariants,
 } from "@/lib/whatsapp/phone-utils";
+import { brazilMobileVariant } from "@/lib/whatsapp/br-mobile"; // AG LABS
 
 /**
  * Contact de-duplication helpers, shared by the WhatsApp webhook, the
@@ -112,7 +113,8 @@ export function dedupeByPhone<T extends { phone: string }>(
       invalid++;
       continue;
     }
-    if (seen.has(key)) {
+    // AG LABS: with and without the 9 is the same Brazilian mobile
+    if (seen.has(key) || seen.has(brazilMobileVariant(key) ?? '')) {
       duplicates++;
       continue;
     }

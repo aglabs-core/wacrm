@@ -169,25 +169,30 @@ function TitleField({
 }
 
 type ReminderResult =
-  | { ok: true; conversationId: string; text: string }
+  | { ok: true; conversationId: string | null; text: string }
   | { ok: false; error: string };
 
 const REMINDER_FAILED = 'Não foi possível preparar o lembrete.';
 
-async function loadReminder(id: string): Promise<ReminderResult> {
+/** `open` also starts the conversation of a contact that has none yet. */
+async function loadReminder(id: string, open = false): Promise<ReminderResult> {
   try {
     const r = await fetch(
       `/api/aglabs/agenda/messages/reminder?id=${encodeURIComponent(id)}`,
-      { cache: 'no-store' }
+      { method: open ? 'POST' : 'GET', cache: 'no-store' }
     );
     const data = (await r.json().catch(() => ({}))) as {
-      conversationId?: string;
+      conversationId?: string | null;
       text?: string;
       error?: string;
     };
-    if (!r.ok || !data.conversationId || !data.text)
+    if (!r.ok || !data.text || (open && !data.conversationId))
       return { ok: false, error: data.error ?? REMINDER_FAILED };
-    return { ok: true, conversationId: data.conversationId, text: data.text };
+    return {
+      ok: true,
+      conversationId: data.conversationId ?? null,
+      text: data.text,
+    };
   } catch {
     return { ok: false, error: REMINDER_FAILED };
   }
@@ -217,7 +222,7 @@ function ReminderButton({
     const pending = loadReminder(booking.id);
     prepared.current = pending;
     void pending.then((result) => {
-      if (result.ok && prepared.current === pending)
+      if (result.ok && result.conversationId && prepared.current === pending)
         router.prefetch(
           `/inbox?c=${encodeURIComponent(result.conversationId)}`
         );
@@ -232,10 +237,13 @@ function ReminderButton({
       // A failed early read (e.g. the connection blinked) gets one more try.
       if (!result.ok && result.error === REMINDER_FAILED)
         result = await loadReminder(booking.id);
+      if (result.ok && !result.conversationId)
+        result = await loadReminder(booking.id, true);
       if (!result.ok) {
         setError(result.error);
         return;
       }
+      if (!result.conversationId) return;
       try {
         sessionStorage.setItem(
           composerDraftKey(result.conversationId),

@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
+import { loadKnownPhones } from '@/aglabs/contacts/known-phones'; // AG LABS
 import {
   dedupeByPhone,
   isUniqueViolation,
@@ -239,17 +240,8 @@ export function ImportModal({
 
       // 2) Skip numbers already in this account. One read of the
       //    generated `phone_normalized` column (migration 022) → Set.
-      const { data: existingRows } = await supabase
-        .from('contacts')
-        .select('phone_normalized')
-        .eq('account_id', accountId);
-      const existing = new Set(
-        (existingRows ?? [])
-          .map(
-            (r) => (r as { phone_normalized: string | null }).phone_normalized
-          )
-          .filter((p): p is string => !!p)
-      );
+      //    AG LABS: paged, and in both spellings of a Brazilian mobile.
+      const existing = await loadKnownPhones(supabase, accountId);
 
       const toInsert = unique.filter((row) => {
         if (existing.has(normalizeKey(row.phone))) {
