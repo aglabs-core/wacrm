@@ -130,6 +130,12 @@ async function setNextSendAt(db: SupabaseClient, id: string, at: number): Promis
     .eq('id', id);
 }
 
+/** "Pausar envio" takes the campaign out of the queue, also mid-tick. */
+async function isPaused(db: SupabaseClient, id: string): Promise<boolean> {
+  const { data } = await db.from('broadcasts').select('aglabs_queued').eq('id', id).maybeSingle();
+  return data?.aglabs_queued === false;
+}
+
 async function sentInLastDay(db: SupabaseClient, accountId: string, now: number): Promise<number> {
   const { count } = await db
     .from('broadcast_recipients')
@@ -172,6 +178,7 @@ async function runOne(
     let used = await sentInLastDay(db, b.account_id, deps.now());
 
     for (let i = 0; i < plan.planned.length; i++) {
+      if (i > 0 && (await isPaused(db, b.id))) break;
       if (used >= pacing.dailyLimit) {
         out.limited = true;
         await setNextSendAt(db, b.id, deps.now() + DAILY_LIMIT_RETRY_MS);

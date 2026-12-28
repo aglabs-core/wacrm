@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { BroadcastQueueStatus } from '@/aglabs/broadcasts/queue-status'; // AG LABS
+import { useCan } from '@/hooks/use-can'; // AG LABS
 import { useParams, useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { fetchAllPages } from '@/lib/supabase/paged-query';
@@ -164,6 +166,7 @@ export default function BroadcastDetailPage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deliveryInFlight, setDeliveryInFlight] = useState(false);
+  const canSend = useCan('send-messages'); // AG LABS
   const [resumingScope, setResumingScope] = useState<
     'pending' | 'failed' | null
   >(null);
@@ -332,6 +335,9 @@ export default function BroadcastDetailPage() {
   // still pending and nothing left to move them. Name that state rather
   // than leaving a permanently pulsing "sending" badge.
   const isStalled = broadcast.status === 'sending' && pendingCount > 0;
+  // AG LABS: on QR Code the server queue is what moves them
+  const isQueued = isStalled && broadcast.aglabs_queued === true;
+  const isPaused = isStalled && !isQueued && !!broadcast.aglabs_next_send_at;
 
   const funnelSteps: FunnelStep[] = [
     { label: t('stats.sent'), value: broadcast.sent_count, color: 'bg-primary' },
@@ -418,14 +424,19 @@ export default function BroadcastDetailPage() {
 
       {/* Resume / retry (issue #472). Only rendered when there is
           actually something outstanding. */}
-      {!deliveryInFlight && (pendingCount > 0 || retryableCount > 0) && (
+      {isQueued && (
+        <BroadcastQueueStatus broadcast={broadcast} pending={pendingCount} canPause={canSend} onChange={fetchData} />
+      )}
+      {!isQueued && !deliveryInFlight && (pendingCount > 0 || retryableCount > 0) && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
           <div className="text-sm">
             <p className="font-medium text-foreground">
-              {isStalled ? t('resumeStalledTitle') : t('resumeTitle')}
+              {isPaused ? 'Envio pausado' : isStalled ? t('resumeStalledTitle') : t('resumeTitle')}
             </p>
             <p className="mt-0.5 text-muted-foreground">
-              {isStalled
+              {isPaused
+                ? 'Use Retomar para continuar de onde parou. Ninguém recebe duas vezes.'
+                : isStalled
                 ? t('resumeStalledHint', { count: pendingCount })
                 : t('resumeHint', { count: retryableCount })}
             </p>
