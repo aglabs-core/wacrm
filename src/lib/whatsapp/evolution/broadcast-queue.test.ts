@@ -124,6 +124,13 @@ describe('runEvolutionBroadcastQueue', () => {
     expect(r).toMatchObject({ sent: 1, limited: 1 });
   });
 
+  it('stops between messages when the campaign is paused', async () => {
+    plan.mockResolvedValue(planWith(10));
+    const { db } = fakeDb({ due, config: { aglabs_queued: false } });
+
+    expect(await runEvolutionBroadcastQueue(db, 50_000, clock())).toMatchObject({ sent: 1 });
+  });
+
   it('skips a broadcast another tick is already sending', async () => {
     claim.mockResolvedValue(false);
     const { db } = fakeDb({ due });

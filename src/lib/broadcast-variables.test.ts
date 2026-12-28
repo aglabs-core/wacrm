@@ -22,7 +22,7 @@ const contact: Contact = {
 
 describe("contactVariableValue", () => {
   it("offers every built-in contact field, company included", () => {
-    expect(CONTACT_VARIABLE_FIELDS).toEqual(["name", "phone", "email", "company"]);
+    expect(CONTACT_VARIABLE_FIELDS).toEqual(["first_name", "name", "phone", "email", "company"]);
   });
 
   it("reads each built-in field from the contact", () => {

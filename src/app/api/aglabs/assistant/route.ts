@@ -23,11 +23,13 @@ import { logAiUsage } from '@/lib/ai/usage'
 import { supabaseAdmin } from '@/lib/ai/admin-client'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { CRM_GUIDE } from '@/aglabs/assistant/guide'
-import { PROTOCOL_PROMPT, parseAnswer, type ChatTurn } from '@/aglabs/assistant/protocol'
+import { PROTOCOL_PROMPT, parseAnswer, type AssistantAction, type ChatTurn } from '@/aglabs/assistant/protocol'
 import { parseOperation } from '@/aglabs/assistant/operator-intent'
 import { answerModuleQuestion } from '@/aglabs/modules/tom'
 import { modulesForPrompt } from '@/aglabs/modules/prompt'
-import { prepareOperation } from '@/aglabs/assistant/operator-server'
+import { prepareOperation, prepareSend } from '@/aglabs/assistant/operator-server'
+import { CampaignProblem, prepareCampaign } from '@/aglabs/assistant/campaign-server'
+import { parseMediaUrl } from '@/lib/storage/media-ref'
 import { normalizeLook } from '@/aglabs/assistant/look'
 import { insightTargets, insightsForPrompt, type InsightTargets } from '@/aglabs/sales/insights'
 import { loadInsightsCached } from '@/aglabs/sales/load'
@@ -42,6 +44,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 function parseFocus(body: unknown): string | null {
   const id = (body as { focus?: { conversationId?: unknown } } | null)?.focus?.conversationId
   return typeof id === 'string' && UUID.test(id) ? id : null
+}
+
+/** The image attached to the chat, only when it belongs to this account. */
+function parseImage(body: unknown, accountId: string): { url: string; current: boolean } | null {
+  const raw = (body as { image?: { url?: unknown; current?: unknown } } | null)?.image
+  const ref = typeof raw?.url === 'string' && raw.url.startsWith('/api/media/') ? parseMediaUrl(raw.url) : null
+  if (!ref || ref.bucket !== 'chat-media' || ref.owner.kind !== 'account' || ref.owner.id !== accountId) return null
+  return { url: raw!.url as string, current: raw!.current === true }
 }
 
 const GOAL_LABELS: Record<string, string> = {
@@ -72,7 +82,7 @@ function parseTurns(body: unknown): ChatTurn[] | null {
 }
 
 async function accountSnapshot(db: SupabaseClient, accountId: string): Promise<{ text: string; autonomy: boolean }> {
-  const [account, assistant, wa, contacts, open, automations, quickReplies, templates, tags] =
+  const [account, assistant, wa, contacts, open, automations, quickReplies, templates, tags, fields] =
     await Promise.all([
       db.from('accounts').select('name').eq('id', accountId).maybeSingle(),
       db
@@ -94,8 +104,9 @@ async function accountSnapshot(db: SupabaseClient, accountId: string): Promise<{
         .order('created_at', { ascending: false })
         .limit(30),
       db.from('quick_replies').select('title').eq('account_id', accountId).limit(30),
-      db.from('message_templates').select('name, status').eq('account_id', accountId).limit(30),
-      db.from('tags').select('name').eq('account_id', accountId).limit(50),
+      db.from('message_templates').select('name, status, header_type, body_text').eq('account_id', accountId).limit(30),
+      db.from('tags').select('name').eq('account_id', accountId).limit(100),
+      db.from('custom_fields').select('field_name').eq('account_id', accountId).limit(50),
     ])
 
   const look = normalizeLook(assistant.data)
@@ -120,8 +131,9 @@ async function accountSnapshot(db: SupabaseClient, accountId: string): Promise<{
     `- Contatos: ${contacts.count ?? 'desconhecido'}; conversas abertas: ${open.count ?? 'desconhecido'}`,
     `- Automações: ${list(automations.data, (r) => `${r.name} (${r.is_active ? 'ligada' : 'desligada'})`)}`,
     `- Respostas rápidas: ${list(quickReplies.data)}`,
-    `- Modelos de mensagem: ${list(templates.data)}`,
+    `- Modelos de mensagem: ${list(templates.data, (r) => `${r.name} (${r.status === 'APPROVED' ? 'pronto' : 'ainda não aprovado'}${r.header_type === 'image' ? ', com imagem' : ''}: "${String(r.body_text ?? '').replace(/\s+/g, ' ').slice(0, 90)}")`)}`,
     `- Etiquetas: ${list(tags.data)}`,
+    `- Campos personalizados: ${(fields.data ?? []).map((f) => f.field_name).join('; ') || 'nenhum'}`,
   ].join('\n')
   // No row yet: autonomy is the default (9016). A failed read never
   // counts as on, so Tom asks for a click instead.
@@ -190,7 +202,10 @@ export async function POST(request: Request) {
     if (moduleReply !== null)
       return NextResponse.json(moduleReply, { headers: { 'Cache-Control': 'private, no-store' } })
 
-    const operation = parseOperation(turns[turns.length - 1].content)
+    const image = parseImage(body, accountId)
+    const lastText = turns[turns.length - 1].content
+    const operationImage = image && (image.current || /\b(imagem|foto)\b/i.test(lastText)) ? image.url : undefined
+    const operation = parseOperation(lastText.replace(/\n\[imagem anexada\]$/, ''))
     if (operation) {
       const proposal = await prepareOperation({ supabase, accountId, userId, role }, operation, turns, async (instruction) => {
         try {
@@ -203,8 +218,8 @@ export async function POST(request: Request) {
         } catch {
           return ''
         }
-      })
-      return NextResponse.json(proposal, { headers: { 'Cache-Control': 'no-store' } })
+      }, operationImage)
+      if (proposal) return NextResponse.json(proposal, { headers: { 'Cache-Control': 'no-store' } })
     }
 
     let config: AiConfig | null
@@ -275,13 +290,13 @@ export async function POST(request: Request) {
       role === 'viewer'
         ? '\n\nA pessoa tem acesso só de leitura: não proponha ações, só explique e ofereça abrir telas.'
         : role === 'agent'
-          ? '\n\nA pessoa é atendente: modelos de mensagem só podem ser criados por administradores; não proponha "template".'
+          ? '\n\nA pessoa é atendente: modelos, tags e campos só podem ser criados por administradores; não proponha "template", "tag_create" nem "custom_field", e em campanhas use um modelo que já existe.'
           : ''
     const autonomy = snapshot.autonomy && role !== 'viewer'
     const autonomyNote = autonomy
-      ? '\n\nAutonomia ligada: notas ("note"), mudanças de etapa ("stage"), contatos ("contact", "contact_edit") e negócios novos ("deal") são aplicados na hora, e a pessoa pode desfazer. Inclua esses cartões só quando for fazer agora, e diga o que fez ("anotei", "movi", "salvei", "abri"). Se preferir perguntar antes, pergunte sem incluir o cartão. As demais continuam esperando confirmação.'
+      ? '\n\nAutonomia ligada: notas ("note"), mudanças de etapa ("stage"), contatos ("contact", "contact_edit") e negócios novos ("deal") são aplicados na hora, e a pessoa pode desfazer. Inclua esses cartões só quando for fazer agora, e diga o que fez ("anotei", "movi", "salvei", "abri"). Se preferir perguntar antes, pergunte sem incluir o cartão. Tags e campos novos também são criados na hora. As demais continuam esperando confirmação.'
       : ''
-    const systemPrompt = `${snapshot.text}${extras ? `\n\n${extras}` : ''}\n\n${CRM_GUIDE}\n\n${PROTOCOL_PROMPT}${roleNote}${autonomyNote}\n\nHoje é ${new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}.`
+    const systemPrompt = `${snapshot.text}${extras ? `\n\n${extras}` : ''}\n\n${CRM_GUIDE}\n\n${PROTOCOL_PROMPT}${roleNote}${autonomyNote}\n\n${image ? 'Há uma imagem anexada no chat (você não vê o conteúdo dela); use "image": true quando o pedido for com ela.' : 'Nenhuma imagem anexada no chat.'}\n\nHoje é ${new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}.`
 
     const ai = config
     /** Logs usage and keeps only the cards this person may get. */
@@ -317,10 +332,42 @@ export async function POST(request: Request) {
           const contactOk = a.contactId ? targets.contacts.has(a.contactId) : savedPhones.has(a.contactPhone)
           return contactOk && targets.stages.has(a.stageId)
         }
-        if (role === 'agent') return a.kind !== 'template'
+        if (a.kind === 'send_to') return targets.contacts.has(a.contactId)
+        if (a.kind === 'campaign') return a.audience.contactIds.every((id) => targets.contacts.has(id))
+        if (role === 'agent') return a.kind !== 'template' && a.kind !== 'tag_create' && a.kind !== 'custom_field'
         return true
       })
-      return { reply: answer.reply || 'Pronto.', actions, autonomy }
+      // What reaches customers is completed and checked here, not by the model.
+      const actor = { supabase, accountId, userId, role }
+      const problems: string[] = []
+      const cards: AssistantAction[] = []
+      let operator: unknown
+      for (const a of actions) {
+        if (a.kind === 'template') {
+          if (a.image && !image) problems.push('Anexe a imagem aqui no chat para eu colocar no modelo.')
+          else cards.push({ ...a, imageUrl: a.image ? image!.url : undefined })
+        } else if (a.kind === 'send_to') {
+          if (operator) continue // one signed message per answer
+          if (a.image && !image) problems.push('Anexe a imagem aqui no chat para eu enviar.')
+          else {
+            const proposal = await prepareSend(actor, a.contactId, a.text, a.image ? image!.url : undefined)
+            if (!proposal) problems.push(`${a.contactName} não tem um telefone válido para envio.`)
+            else {
+              operator = proposal.operator
+              cards.push(...proposal.actions)
+            }
+          }
+        } else if (a.kind === 'campaign') {
+          try {
+            cards.push((await prepareCampaign(actor, a, image?.url ?? null)).action)
+          } catch (err) {
+            if (!(err instanceof CampaignProblem)) throw err
+            problems.push(err.message)
+          }
+        } else cards.push(a)
+      }
+      const reply = [problems.length && !cards.length ? '' : answer.reply, ...problems].filter(Boolean).join('\n\n')
+      return { reply: reply || 'Pronto.', actions: cards, autonomy, ...(operator ? { operator } : {}) }
     }
 
     if (body?.stream !== true) {

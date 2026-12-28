@@ -34,6 +34,7 @@ const STOP = new Set(
     "abre abrir abra cria criar crie muda mudar mude move mover mova atualiza atualizar atualize " +
     "contato contatos cliente clientes negócio negócios negocio negocios funil etapa tag tags etiqueta " +
     "nome email e-mail telefone número numero whatsapp zap valor reais real conversa conversas nota " +
+    "imagem anexada foto campanha campanhas disparo dispara dispare disparar modelo envia envie enviar manda mande mandar " +
     "obrigado obrigada valeu beleza blz bom boa dia tarde noite olá oi tom hoje amanhã ontem agora"
   ).split(" ")
 );

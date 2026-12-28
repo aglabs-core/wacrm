@@ -3,6 +3,7 @@
 // editor's preview shows exactly what template.ts sends.
 import type { MessageTemplate } from '@/types';
 import { renderTemplateBody } from '@/lib/whatsapp/template-body';
+import { extractTemplateVariables } from '@/lib/whatsapp/template-validators';
 import type { SendTimeParams } from '@/lib/whatsapp/template-send-builder';
 
 const NUMBER_EMOJI = [
@@ -41,6 +42,14 @@ function fillFirstVar(text: string, value?: string): string {
   return value ? text.replace(/\{\{[A-Za-z0-9_]+\}\}/, value) : text;
 }
 
+/** A contact without a name: "Oi, {{1}}!" is sent as "Oi!", not "Oi, !". */
+function dropEmpty(body: string, params: string[]): string {
+  return extractTemplateVariables(body).reduce(
+    (text, key, i) => (params[i]?.trim() === '' ? text.replaceAll(new RegExp(`(?:,?[ ]+)?\\{\\{${key}\\}\\}`, 'g'), `{{${key}}}`) : text),
+    body
+  );
+}
+
 /** The message a template becomes on WhatsApp connected by QR code. */
 export function templateAsText(
   template: Pick<
@@ -53,7 +62,7 @@ export function templateAsText(
     template.header_type === 'text' && template.header_content
       ? fillFirstVar(template.header_content, params.headerText)
       : undefined;
-  const body = renderTemplateBody(template.body_text ?? '', params.body ?? []);
+  const body = renderTemplateBody(dropEmpty(template.body_text ?? '', params.body ?? []), params.body ?? []);
 
   const quickReplies: string[] = [];
   const links: string[] = [];

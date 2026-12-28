@@ -440,7 +440,10 @@
         "document": "documento",
         "audio": "audio"
       },
-      "uploadFailed": "Falló la carga."
+      "uploadFailed": "Falló la carga.",
+      "dropHere": "Suelta aquí para adjuntar",
+      "dropUnsupported": "Este tipo de archivo no es compatible. Usa imagen (JPG, PNG), video MP4, PDF o documento de Office.",
+      "dropOneAtATime": "Un archivo a la vez: se adjuntó el primero."
     },
     "bubble": {
       "photo": "Foto",
@@ -715,7 +718,8 @@
       "toastCustomFieldsFailed": "Error al guardar los campos personalizados",
       "toastTemplateSent": "Plantilla \"{name}\" enviada",
       "toastTemplateFailed": "Error al enviar la plantilla: {reason}",
-      "networkError": "error de red"
+      "networkError": "error de red",
+      "toastPhoneTaken": "Este número ya pertenece a {name}. Abre ese contacto para editarlo."
     },
     "importModal": {
       "title": "Importar contactos",
@@ -768,7 +772,11 @@
       "toastError": "Error en la importación",
       "notAuthenticated": "No autenticado",
       "notLinkedToAccount": "Tu perfil no está vinculado a una cuenta.",
-      "toastTagsSkippedMore": " (+{count} más)"
+      "toastTagsSkippedMore": " (+{count} más)",
+      "updateExisting": "Actualizar contactos que ya existen",
+      "updateExistingHint": "Se buscan por número. Una celda vacía no borra nada; las etiquetas se suman.",
+      "resultUpdated": "{count} actualizados",
+      "toastUpdated": "{count, plural, =1 {# contacto actualizado} other {# contactos actualizados}}"
     },
     "customFields": {
       "title": "Campos personalizados",
@@ -1104,6 +1112,7 @@
         "noCustomFields": "Sin campos personalizados",
         "unmappedWarning": "Asigna todas las variables antes de continuar; aún faltan <mono>{keys}</mono>. De lo contrario, esas variables se enviarán a Meta como cadenas vacías.",
         "fieldMap": {
+          "first_name": "Primer nombre",
           "name": "Nombre",
           "phone": "Teléfono",
           "email": "Correo",
@@ -2732,7 +2741,7 @@
       "needsContactAndTag": "{step} necesita contacto + tag_id",
       "needsPipelineStage": "create_deal necesita pipeline + etapa",
       "needsUrl": "send_webhook necesita URL",
-      "supersededByNewerRun": "reemplazada: el mismo contacto inició esta automatización de nuevo antes de que terminara la espera",
+      "supersededByNewerRun": "reemplazada por una ejecución más reciente de esta automatización para el mismo contacto",
       "pausedWhileWaitingForReply": "automatización pausada mientras esperaba respuesta",
       "noReplyWithin24h": "sin respuesta en 24 h",
       "parkForReplyFailed": "no se pudo esperar la respuesta: {message}",
@@ -2740,7 +2749,6 @@
       "stepRemovedWhileWaiting": "el paso en el que esperaba esta ejecución se eliminó o salió de su rama",
       "stepCycle": "los pasos de la automatización forman un bucle",
       "scheduleWaitFailed": "no se pudo programar la espera: {message}",
-      "supersededByNewerRun": "reemplazada por una ejecución más reciente de esta automatización para el mismo contacto",
       "destinationNotAllowed": "send_webhook: destino no permitido",
       "webhookStatus": "el webhook devolvió {status}",
       "conversationNotInAccount": "la conversación no pertenece a esta cuenta",

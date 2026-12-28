@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
-import { loadKnownPhones } from '@/aglabs/contacts/known-phones'; // AG LABS
+import { decodeCsv, importPatch, loadKnownPhones, updateImported } from '@/aglabs/contacts/known-phones'; // AG LABS
 import {
   dedupeByPhone,
   isUniqueViolation,
@@ -140,8 +140,10 @@ export function ImportModal({
     new Map()
   );
   const [importing, setImporting] = useState(false);
+  const [updateExisting, setUpdateExisting] = useState(true); // AG LABS
   const [result, setResult] = useState<{
     imported: number;
+    updated: number; // AG LABS
     skipped: number;
     invalidPhone: number;
     failed: number;
@@ -171,7 +173,7 @@ export function ImportModal({
     setFile(selected);
     setResult(null);
 
-    const text = await selected.text();
+    const text = decodeCsv(await selected.arrayBuffer()) /* AG LABS */;
     const {
       rows,
       hasTagsColumn: csvHasTags,
@@ -243,17 +245,25 @@ export function ImportModal({
       //    AG LABS: paged, and in both spellings of a Brazilian mobile.
       const existing = await loadKnownPhones(supabase, accountId);
 
+      // AG LABS: a number already saved updates that contact (filled cells
+      // only) and gains the row's tags, instead of being ignored.
+      const updates: Parameters<typeof updateImported>[2] = [];
+      const tagAssignments: ContactTagAssignment[] = [];
       const toInsert = unique.filter((row) => {
-        if (existing.has(normalizeKey(row.phone))) {
-          skipped++;
-          return false;
+        const saved = existing.get(normalizeKey(row.phone));
+        if (!saved) return true;
+        const patch = updateExisting ? importPatch(saved, row) : null;
+        if (patch) updates.push({ id: saved.id, patch, phone: row.phone, name: row.name });
+        if (updateExisting && row.tagNames.length > 0) {
+          tagAssignments.push({ contactId: saved.id, tagNames: row.tagNames });
         }
-        return true;
+        if (!patch) skipped++;
+        return false;
       });
 
       // 3) Resolve tag names → ids (admin+ may auto-create missing tags).
       //    Skip the round-trip when the import carries no tag names.
-      const allTagNames = toInsert.flatMap((row) => row.tagNames);
+      const allTagNames = [...toInsert, ...tagAssignments].flatMap((row) => row.tagNames);
       let tagIdByKey = new Map<string, string>();
       let skippedNames: string[] = [];
       if (allTagNames.length > 0) {
@@ -265,7 +275,11 @@ export function ImportModal({
         }));
       }
 
-      const tagAssignments: ContactTagAssignment[] = [];
+      // AG LABS
+      const updateFailures = await updateImported(supabase, accountId, updates);
+      failed += updateFailures.length;
+      failedDetails.push(...updateFailures);
+      const updated = updates.length - updateFailures.length;
 
       // 4) Batch insert the genuinely-new rows in chunks of 50. The DB
       //    unique index is the backstop: a 23505 (race, or a format
@@ -362,16 +376,16 @@ export function ImportModal({
 
       setResult({
         imported,
+        updated,
         skipped,
         invalidPhone,
         failed,
         failedDetails,
         tagsAssigned,
       });
-      if (imported > 0) {
-        toast.success(t('toastImported', { count: imported }));
-        onImported();
-      }
+      if (imported > 0) toast.success(t('toastImported', { count: imported }));
+      if (updated > 0) toast.success(t('toastUpdated', { count: updated })); // AG LABS
+      if (imported > 0 || updated > 0 || tagsAssigned > 0) onImported();
       if (tagsAssigned > 0) {
         toast.success(t('toastTagsAssigned', { count: tagsAssigned }));
       }
@@ -593,6 +607,22 @@ export function ImportModal({
             </div>
           )}
 
+          {/* AG LABS */}
+          {parsedRows.length > 0 && !result && (
+            <label className="mt-3 flex cursor-pointer items-start gap-2 text-sm text-popover-foreground">
+              <input
+                type="checkbox"
+                className="accent-primary mt-0.5 size-4"
+                checked={updateExisting}
+                onChange={(e) => setUpdateExisting(e.target.checked)}
+              />
+              <span>
+                {t('updateExisting')}
+                <span className="block text-xs text-muted-foreground">{t('updateExistingHint')}</span>
+              </span>
+            </label>
+          )}
+
           {result && (
             <div className="rounded-xl border border-border bg-background/50 p-4">
               <p className="text-sm font-medium text-popover-foreground">{t('importComplete')}</p>
@@ -601,6 +631,12 @@ export function ImportModal({
                   <div className="text-primary flex items-center gap-1.5 text-sm">
                     <CheckCircle className="size-4 shrink-0" />
                     {t('resultImported', { count: result.imported })}
+                  </div>
+                )}
+                {result.updated > 0 && (
+                  <div className="text-primary flex items-center gap-1.5 text-sm">
+                    <CheckCircle className="size-4 shrink-0" />
+                    {t('resultUpdated', { count: result.updated })}
                   </div>
                 )}
                 {result.tagsAssigned > 0 && (

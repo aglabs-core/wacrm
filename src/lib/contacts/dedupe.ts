@@ -72,7 +72,9 @@ export function pickBestPhoneMatch<T extends { phone: string }>(
  * exact matches but only warns on fuzzy ones.
  */
 export function isExactMatch(existing: ExistingContact, phone: string): boolean {
-  return normalizeKey(existing.phone) === normalizeKey(phone);
+  const a = normalizeKey(existing.phone);
+  const b = normalizeKey(phone);
+  return a === b || brazilMobileVariant(a) === b; // AG LABS: same mobile, with or without the 9
 }
 
 /**

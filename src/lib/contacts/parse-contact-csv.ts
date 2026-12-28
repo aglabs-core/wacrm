@@ -3,6 +3,8 @@
  * tag-column handling stays aligned with phone/name/email/company.
  */
 
+import { withCountryCode } from '@/aglabs/contacts/typed-phone'; // AG LABS
+
 export interface ParsedContactRow {
   phone: string;
   name?: string;
@@ -64,7 +66,9 @@ export function parseContactCsv(text: string): ParseContactCsvResult {
     h.trim().toLowerCase().replace(/["']/g, '')
   );
 
-  const phoneIdx = headers.indexOf('phone');
+  // AG LABS: headers in Portuguese work too
+  const column = (...names: string[]) => headers.findIndex((h) => names.includes(h));
+  const phoneIdx = column('phone', 'telefone', 'celular', 'whatsapp', 'fone', 'número', 'numero');
   if (phoneIdx === -1) {
     return {
       rows: [],
@@ -74,10 +78,10 @@ export function parseContactCsv(text: string): ParseContactCsvResult {
     };
   }
 
-  const nameIdx = headers.indexOf('name');
-  const emailIdx = headers.indexOf('email');
-  const companyIdx = headers.indexOf('company');
-  const tagsIdx = headers.indexOf('tags');
+  const nameIdx = column('name', 'nome', 'nome completo');
+  const emailIdx = column('email', 'e-mail');
+  const companyIdx = column('company', 'empresa');
+  const tagsIdx = column('tags', 'tag', 'etiquetas', 'etiqueta');
 
   const rows: ParsedContactRow[] = [];
 
@@ -92,7 +96,7 @@ export function parseContactCsv(text: string): ParseContactCsvResult {
     // it there means the import result can tell the user "N contacts
     // had no phone" instead of the row just vanishing with the total
     // row count silently short of what's actually in the file.
-    const phone = values[phoneIdx]?.replace(/["']/g, '').trim() ?? '';
+    const phone = withCountryCode(values[phoneIdx]?.replace(/["']/g, '') ?? ''); // AG LABS: 64 99999-1234
 
     rows.push({
       phone,

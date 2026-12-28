@@ -50,6 +50,7 @@ import { validateInteractivePayload } from '@/lib/whatsapp/interactive';
 import type { InteractiveMessagePayload, QuickReply } from '@/types';
 import { QuickReplyPicker } from './quick-reply-picker';
 import { notifyTyping } from '@/aglabs/inbox/typing'; // AG LABS
+import { DropHint, droppedKind, useMediaDrop } from '@/aglabs/inbox/media-drop'; // AG LABS
 import { AssistantComposerAction } from '@/aglabs/components/assistant-composer-action'; // AG LABS
 import { useUiMode } from '@/aglabs/ui-mode'; // AG LABS
 
@@ -465,6 +466,19 @@ export function MessageComposer({
     [stageUpload]
   );
 
+  // AG LABS: drop or paste a file anywhere in the conversation
+  const rootRef = useRef<HTMLDivElement>(null);
+  const dropping = useMediaDrop(
+    rootRef,
+    (file, extra) => {
+      const kind = droppedKind(file);
+      if (!kind) return void toast.error(t('dropUnsupported'));
+      if (extra > 0) toast.info(t('dropOneAtATime'));
+      void stageUpload(kind, file);
+    },
+    { disabled: inputsDisabled || busy || recording, parent: true }
+  );
+
   // ---- Voice recording (client-side Ogg/Opus, no server transcode) ---
 
   // The encoded Ogg/Opus file from opus-recorder → upload as an audio
@@ -602,7 +616,8 @@ export function MessageComposer({
   // ---- Render --------------------------------------------------------
 
   return (
-    <div className="border-border bg-card border-t p-3">
+    <div ref={rootRef} className="border-border bg-card relative border-t p-3">
+      {dropping && <DropHint text={t('dropHere')} />}
       {replyTo && (
         <div className="mb-2">
           <ReplyQuote
