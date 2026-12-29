@@ -13,7 +13,7 @@ import { useBroadcastPacing } from './send-timing';
 
 const REFRESH_MS = 10_000;
 /** The queue waits this long or more only when the daily limit is reached. */
-const LIMIT_WAIT_MS = 10 * 60_000;
+const LIMIT_WAIT_MS = 21 * 60_000;
 
 export function BroadcastQueueStatus({
   broadcast,
@@ -51,7 +51,7 @@ export function BroadcastQueueStatus({
       ? { title: 'Fora do horário de envio', text: `Continua sozinho em ${whenText(next)}.` }
       : waiting
         ? { title: 'Limite diário atingido', text: 'O envio continua sozinho quando o limite do dia liberar.' }
-        : { title: 'Enviando aos poucos', text: 'Há uma pausa entre as mensagens para proteger o número. Pode fechar esta tela.' };
+        : { title: 'Enviando aos poucos', text: 'Há pausas variadas entre as mensagens, e uma maior a cada 10, para proteger o número. Pode fechar esta tela.' };
 
   const pause = async () => {
     setPausing(true);

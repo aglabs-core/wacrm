@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BroadcastQueueStatus } from '@/aglabs/broadcasts/queue-status'; // AG LABS
-import { isPausedBroadcast } from '@/aglabs/broadcasts/paused'; // AG LABS
+import { isPausedBroadcast, pauseText } from '@/aglabs/broadcasts/paused'; // AG LABS
 import { useCan } from '@/hooks/use-can'; // AG LABS
 import { useParams, useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
@@ -448,7 +448,7 @@ export default function BroadcastDetailPage() {
             </p>
             <p className="mt-0.5 text-muted-foreground">
               {isPaused
-                ? 'Use Retomar para continuar de onde parou. Ninguém recebe duas vezes.'
+                ? pauseText(broadcast.aglabs_pause_reason)
                 : isStalled
                 ? t('resumeStalledHint', { count: pendingCount })
                 : t('resumeHint', { count: retryableCount })}

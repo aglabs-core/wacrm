@@ -11,15 +11,24 @@ export interface BroadcastPacing {
 }
 
 export const DEFAULT_PACING: BroadcastPacing = {
-  minDelayS: 8,
-  maxDelayS: 20,
-  dailyLimit: 200,
+  minDelayS: 45,
+  maxDelayS: 150,
+  dailyLimit: 40,
   startHour: 8,
   endHour: 20,
 };
 
 export const PACING_COLUMNS =
   'aglabs_broadcast_min_delay_s, aglabs_broadcast_max_delay_s, aglabs_broadcast_daily_limit, aglabs_broadcast_start_hour, aglabs_broadcast_end_hour';
+
+/** Limits of the settings screen; same as the CHECK in migration 9051. */
+export const PACING_LIMITS = { minDelayS: 30, minSpreadS: 30, maxDelayS: 600, dailyLimit: 100 };
+/** People who never wrote to the company: the main reason numbers get restricted. */
+export const FIRST_CONTACT_DAILY_LIMIT = 10;
+/** After this many messages in the day, a longer break. */
+export const BREAK_EVERY = 10;
+const BREAK_MIN_MS = 10 * 60 * 1000;
+const BREAK_MAX_MS = 20 * 60 * 1000;
 
 /** How long to wait before checking again once the daily cap is hit. */
 export const DAILY_LIMIT_RETRY_MS = 30 * 60 * 1000;
@@ -44,8 +53,11 @@ export function pacingFromConfig(config: Record<string, unknown> | null): Broadc
   };
 }
 
-/** Random pause between two messages, in ms. */
-export function nextDelayMs(pacing: BroadcastPacing, random: () => number = Math.random): number {
+/** Random pause before the next message, in ms; a long one every BREAK_EVERY. */
+export function nextDelayMs(pacing: BroadcastPacing, random: () => number = Math.random, sentToday = 0): number {
+  if (sentToday > 0 && sentToday % BREAK_EVERY === 0) {
+    return Math.round(BREAK_MIN_MS + random() * (BREAK_MAX_MS - BREAK_MIN_MS));
+  }
   const span = pacing.maxDelayS - pacing.minDelayS;
   return Math.round((pacing.minDelayS + random() * span) * 1000);
 }
@@ -58,15 +70,20 @@ export function nextAllowedAt(at: number, pacing: BroadcastPacing): number {
   return midnight + DAY_MS + pacing.startHour * HOUR_MS;
 }
 
+/** Average seconds per message, breaks included. */
+function averageS(pacing: BroadcastPacing): number {
+  return (pacing.minDelayS + pacing.maxDelayS) / 2 + (BREAK_MIN_MS + BREAK_MAX_MS) / 2000 / BREAK_EVERY;
+}
+
 /** Rough time a queue of `count` messages takes, ignoring cap and hours. */
 export function estimateQueueMinutes(count: number, pacing: BroadcastPacing = DEFAULT_PACING): number {
-  const avgS = (pacing.minDelayS + pacing.maxDelayS) / 2;
+  const avgS = averageS(pacing);
   return Math.ceil((Math.max(0, count - 1) * avgS) / 60);
 }
 
 /** Days needed under the daily cap and the sending hours. */
 export function estimateQueueDays(count: number, pacing: BroadcastPacing = DEFAULT_PACING): number {
-  const avgS = (pacing.minDelayS + pacing.maxDelayS) / 2;
+  const avgS = averageS(pacing);
   const fitsInHours = Math.floor(((pacing.endHour - pacing.startHour) * 3600) / avgS);
   return Math.ceil(count / Math.max(1, Math.min(pacing.dailyLimit, fitsInHours)));
 }
