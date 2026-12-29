@@ -40,9 +40,13 @@ export interface CampaignAction {
   variables: string[];
   image: boolean;
   audience: { type: "all" | "tags" | "contacts"; tags: string[]; excludeTags: string[]; contactIds: string[] };
+  /** Brasília time, "2026-12-31T09:00"; empty = as soon as confirmed. */
+  sendAt?: string;
   imageUrl?: string;
   count?: number;
   eta?: string;
+  /** When it starts, in words, if not right away. */
+  when?: string;
   audienceLabel?: string;
 }
 
@@ -225,6 +229,7 @@ Tipos de ação:
    - body: texto novo; o modelo é criado junto, não crie um cartão "template" separado. Para usar um modelo que já existe, preencha "templateName" com o nome exato e deixe body "".
    - variables: um item para cada {{n}}, na ordem: "first_name", "name", "phone", "email", "company" ou um texto fixo.
    - audience.type: "all" (todos os contatos), "tags" (só nomes de "Etiquetas" da empresa) ou "contacts" (com "contactIds" de contatos dos dados abaixo). Nunca use "all" sem a pessoa dizer que é para todos.
+   - Para agendar, inclua "sendAt" no horário de Brasília, no formato "2026-12-31T09:00". Sem "sendAt", começa quando a pessoa confirmar. Se disserem o dia sem a hora, pergunte a hora.
    - "image": true usa a imagem anexada no chat. Se pediram imagem e nenhuma foi anexada, peça para anexar no botão de imagem do chat.
 14. Criar tags: {"kind":"tag_create","names":["VIP","Retorno"]}
 15. Criar um campo personalizado na ficha dos contatos: {"kind":"custom_field","name":"Data da última consulta"}
@@ -303,6 +308,9 @@ function parseCampaign(a: Record<string, unknown>): CampaignAction | null {
   if (!name || !(templateName || body) || !type) return null;
   if ((type === "tags" && !tags.length) || (type === "contacts" && !contactIds.length)) return null;
   const imageUrl = mediaUrl(a.imageUrl);
+  // A time that can't be read must not become "send now".
+  const sendAt = str(a.sendAt, 40);
+  if (sendAt && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(sendAt)) return null;
   return {
     kind: "campaign",
     name,
@@ -313,6 +321,8 @@ function parseCampaign(a: Record<string, unknown>): CampaignAction | null {
     audience: { type, tags: type === "tags" ? tags : [], excludeTags: tagNames(who.excludeTags), contactIds: type === "contacts" ? contactIds : [] },
     ...(imageUrl && { imageUrl }),
     ...(typeof a.count === "number" && Number.isInteger(a.count) && a.count > 0 && { count: a.count }),
+    ...(sendAt && { sendAt }),
+    ...(str(a.when, 40) && { when: str(a.when, 40) }),
     ...(str(a.eta, 80) && { eta: str(a.eta, 80) }),
     ...(str(a.audienceLabel, 300) && { audienceLabel: str(a.audienceLabel, 300) }),
   };

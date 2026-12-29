@@ -15,7 +15,7 @@ import { isUniqueViolation } from '@/lib/contacts/dedupe';
 import { fetchAllInChunks } from '@/lib/supabase/paged-query';
 import { deliverBroadcast, finalizeBroadcastStatus } from '@/lib/whatsapp/broadcast-core';
 import { claimBroadcastDelivery, planBroadcastResume, releaseBroadcastDelivery } from '@/lib/whatsapp/broadcast-resume';
-import { estimateQueueMinutes, pacingFromConfig } from '@/lib/whatsapp/evolution/pacing';
+import { PACING_COLUMNS, brasiliaInstant, etaText, nextAllowedAt, pacingFromConfig, scheduleProblem, whenText } from '@/lib/whatsapp/evolution/pacing';
 import { whatsappProviderOf } from '@/lib/whatsapp/evolution/provider';
 import { localTemplateId } from '@/lib/whatsapp/evolution/template';
 import { isValidE164, normalizePhone } from '@/lib/whatsapp/phone-utils';
@@ -44,13 +44,21 @@ export async function prepareCampaign(actor: Actor, action: CampaignAction, imag
 
   const { data: wa, error: waError } = await supabase
     .from('whatsapp_config')
-    .select('phone_number_id, provider, status, aglabs_broadcast_min_delay_s, aglabs_broadcast_max_delay_s, aglabs_broadcast_daily_limit')
+    .select(`phone_number_id, provider, status, ${PACING_COLUMNS}`)
     .eq('account_id', accountId)
     .maybeSingle();
   if (waError) throw waError;
   if (!wa || wa.status !== 'connected')
     throw new CampaignProblem('O WhatsApp não está conectado. Conecte em Configurações → WhatsApp e me peça de novo.');
   const evolution = whatsappProviderOf(wa) === 'evolution';
+  const pacing = pacingFromConfig(wa as unknown as Record<string, unknown>);
+  const now = Date.now();
+  const startsAt = action.sendAt ? brasiliaInstant(action.sendAt) : now;
+  if (action.sendAt) {
+    if (!evolution) throw new CampaignProblem('Na API oficial ainda não consigo agendar. Me peça de novo na hora do envio.');
+    const problem = scheduleProblem(startsAt, now, pacing);
+    if (problem) throw new CampaignProblem(problem);
+  }
 
   let template: MessageTemplate | null = null;
   let body = action.body;
@@ -101,16 +109,10 @@ export async function prepareCampaign(actor: Actor, action: CampaignAction, imag
       imageUrl: image ?? undefined,
       count: contacts.length,
       audienceLabel: audience.label,
-      eta: evolution ? etaText(contacts.length, wa) : undefined,
+      eta: evolution ? etaText(contacts.length, pacing) : undefined,
+      when: action.sendAt || nextAllowedAt(now, pacing) !== now ? whenText(nextAllowedAt(startsAt!, pacing)) : undefined,
     },
   };
-}
-
-export function etaText(count: number, config: Record<string, unknown>): string {
-  const pacing = pacingFromConfig(config);
-  if (count > pacing.dailyLimit) return `até ${pacing.dailyLimit} por dia: cerca de ${Math.ceil(count / pacing.dailyLimit)} dias`;
-  const minutes = estimateQueueMinutes(count, pacing);
-  return minutes < 2 ? 'cerca de 1 minuto' : minutes < 90 ? `cerca de ${minutes} minutos` : `cerca de ${Math.round(minutes / 60)} horas`;
 }
 
 async function resolveAudience(actor: Actor, action: CampaignAction): Promise<{ config: AudienceConfig; label: string; contacts?: Contact[] }> {
@@ -209,6 +211,8 @@ export async function applyCampaign(actor: Actor, id: string, input: CampaignAct
     const broadcastId = rows[0].broadcast_id as string;
     createdId = broadcastId;
 
+    const at = action.sendAt ? brasiliaInstant(action.sendAt) : null;
+    const startsAt = at ? new Date(at).toISOString() : null;
     const { error: updateError } = await db
       .from('broadcasts')
       .update({
@@ -217,8 +221,9 @@ export async function applyCampaign(actor: Actor, id: string, input: CampaignAct
           action.variables.map((v, i) => [String(i + 1), isContactVariableField(v) ? { type: 'field', value: v } : { type: 'static', value: v }])
         ),
         ...(evolution && {
+          ...(startsAt && { status: 'scheduled', scheduled_at: startsAt }),
           aglabs_queued: true,
-          aglabs_next_send_at: new Date().toISOString(),
+          aglabs_next_send_at: startsAt ?? new Date().toISOString(),
           aglabs_header_media_url: action.imageUrl ?? null,
         }),
       })

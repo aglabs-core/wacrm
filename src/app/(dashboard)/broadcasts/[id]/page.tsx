@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BroadcastQueueStatus } from '@/aglabs/broadcasts/queue-status'; // AG LABS
+import { isPausedBroadcast } from '@/aglabs/broadcasts/paused'; // AG LABS
 import { useCan } from '@/hooks/use-can'; // AG LABS
 import { useParams, useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
@@ -336,8 +337,9 @@ export default function BroadcastDetailPage() {
   // than leaving a permanently pulsing "sending" badge.
   const isStalled = broadcast.status === 'sending' && pendingCount > 0;
   // AG LABS: on QR Code the server queue is what moves them
-  const isQueued = isStalled && broadcast.aglabs_queued === true;
-  const isPaused = isStalled && !isQueued && !!broadcast.aglabs_next_send_at;
+  const isScheduled = broadcast.status === 'scheduled' && broadcast.aglabs_queued === true;
+  const isQueued = isScheduled || (isStalled && broadcast.aglabs_queued === true);
+  const isPaused = isPausedBroadcast(broadcast);
 
   const funnelSteps: FunnelStep[] = [
     { label: t('stats.sent'), value: broadcast.sent_count, color: 'bg-primary' },
@@ -365,7 +367,7 @@ export default function BroadcastDetailPage() {
               <span
                 className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${status.classes}`}
               >
-                {tStatus(status.label)}
+                {isPaused ? 'Pausada' : tStatus(status.label)}
               </span>
             </div>
             <div className="mt-1 flex items-center gap-3 text-sm text-muted-foreground">
@@ -407,10 +409,10 @@ export default function BroadcastDetailPage() {
           <Button
             variant="outline"
             size="sm"
-            disabled={broadcast.status === 'sending'}
+            disabled={broadcast.status === 'sending' && !(isPaused && !deliveryInFlight)}
             onClick={() => setConfirmDelete(true)}
             title={
-              broadcast.status === 'sending'
+              broadcast.status === 'sending' && !isPaused
                 ? t('cannotDeleteSending')
                 : t('deleteHover')
             }
@@ -424,6 +426,17 @@ export default function BroadcastDetailPage() {
 
       {/* Resume / retry (issue #472). Only rendered when there is
           actually something outstanding. */}
+      {broadcast.status === 'draft' && canSend && ( // AG LABS
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
+          <div className="text-sm">
+            <p className="font-medium text-foreground">Rascunho</p>
+            <p className="mt-0.5 text-muted-foreground">Nada foi enviado. Continue de onde parou para revisar e enviar.</p>
+          </div>
+          <Button size="sm" onClick={() => router.push(`/broadcasts/new?draft=${broadcastId}`)}>
+            <PlayCircle className="h-3.5 w-3.5" /> Continuar
+          </Button>
+        </div>
+      )}
       {isQueued && (
         <BroadcastQueueStatus broadcast={broadcast} pending={pendingCount} canPause={canSend} onChange={fetchData} />
       )}

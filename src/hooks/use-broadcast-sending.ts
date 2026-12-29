@@ -55,6 +55,8 @@ interface BroadcastPayload {
    * falls back to the template's stored URL only when this is empty.
    */
   headerMediaUrl?: string;
+  /** AG LABS: when a QR Code campaign starts; empty = now. */
+  scheduledAt?: number;
 }
 
 export type BroadcastSendInterruption = 'lease_lost' | 'lease_error';
@@ -434,14 +436,17 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
         .maybeSingle();
       if (waConfig && whatsappProviderOf(waConfig) === 'evolution') {
         const isMedia = ['image', 'video', 'document'].includes(payload.template.header_type ?? '');
-        await supabase
+        const startsAt = new Date(payload.scheduledAt ?? Date.now()).toISOString();
+        const { error: queueError } = await supabase
           .from('broadcasts')
           .update({
+            ...(payload.scheduledAt && { status: 'scheduled', scheduled_at: startsAt }),
             aglabs_queued: true,
-            aglabs_next_send_at: new Date().toISOString(),
+            aglabs_next_send_at: startsAt,
             aglabs_header_media_url: isMedia ? payload.headerMediaUrl?.trim() || null : null,
           })
           .eq('id', broadcast.id);
+        if (queueError) throw new Error('A campanha foi criada, mas o envio não começou. Abra a campanha em Campanhas e use Retomar.');
         setProgress(100);
         return { broadcastId: broadcast.id, interruption: null };
       }

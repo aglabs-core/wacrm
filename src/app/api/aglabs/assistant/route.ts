@@ -296,7 +296,7 @@ export async function POST(request: Request) {
     const autonomyNote = autonomy
       ? '\n\nAutonomia ligada: notas ("note"), mudanças de etapa ("stage"), contatos ("contact", "contact_edit") e negócios novos ("deal") são aplicados na hora, e a pessoa pode desfazer. Inclua esses cartões só quando for fazer agora, e diga o que fez ("anotei", "movi", "salvei", "abri"). Se preferir perguntar antes, pergunte sem incluir o cartão. Tags e campos novos também são criados na hora. As demais continuam esperando confirmação.'
       : ''
-    const systemPrompt = `${snapshot.text}${extras ? `\n\n${extras}` : ''}\n\n${CRM_GUIDE}\n\n${PROTOCOL_PROMPT}${roleNote}${autonomyNote}\n\n${image ? 'Há uma imagem anexada no chat (você não vê o conteúdo dela); use "image": true quando o pedido for com ela.' : 'Nenhuma imagem anexada no chat.'}\n\nHoje é ${new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}.`
+    const systemPrompt = `${snapshot.text}${extras ? `\n\n${extras}` : ''}\n\n${CRM_GUIDE}\n\n${PROTOCOL_PROMPT}${roleNote}${autonomyNote}\n\n${image ? 'Há uma imagem anexada no chat (você não vê o conteúdo dela); use "image": true quando o pedido for com ela.' : 'Nenhuma imagem anexada no chat.'}\n\nAgora é ${new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'full', timeStyle: 'short' })}.`
 
     const ai = config
     /** Logs usage and keeps only the cards this person may get. */

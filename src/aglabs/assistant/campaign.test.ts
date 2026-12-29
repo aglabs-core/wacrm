@@ -51,7 +51,7 @@ function db() {
 
 vi.mock('next/server', () => ({ after: vi.fn() }));
 vi.mock('@/lib/ai/admin-client', () => ({ supabaseAdmin: () => db() }));
-import { applyCampaign, CampaignProblem, etaText, prepareCampaign, type Actor } from './campaign-server';
+import { applyCampaign, CampaignProblem, prepareCampaign, type Actor } from './campaign-server';
 
 const ACC = '11111111-1111-4111-8111-111111111111';
 const CARD = '22222222-2222-4222-8222-222222222222';
@@ -140,10 +140,26 @@ describe("Tom's campaigns", () => {
     expect(state.tables.aglabs_assistant_actions).toHaveLength(0);
   });
 
-  it('tells how long the paced queue takes', () => {
-    expect(etaText(1, {})).toBe('cerca de 1 minuto');
-    expect(etaText(626, {})).toBe('até 200 por dia: cerca de 4 dias');
+  it('schedules only for a time that can be kept', async () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-29T10:00:00-03:00'), toFake: ['Date'] });
+    try {
+      const { action } = await prepareCampaign(actor(), campaign({ sendAt: '2026-12-31T09:00' }), IMG);
+      expect(action.when).toBe('31/12 às 09:00');
+      await applyCampaign(actor(), CARD, action);
+      expect(state.tables.broadcasts[0]).toMatchObject({
+        status: 'scheduled',
+        scheduled_at: '2026-12-31T12:00:00.000Z',
+        aglabs_queued: true,
+        aglabs_next_send_at: '2026-12-31T12:00:00.000Z',
+      });
+      await expect(prepareCampaign(actor(), campaign({ sendAt: '2026-12-31T23:00' }), IMG)).rejects.toThrow('das 8h às 20h');
+      expect(campaign({ sendAt: 'quinta de manhã' })).toBeNull();
+      expect((await prepareCampaign(actor(), campaign(), IMG)).action.when).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
+
 });
 
 describe('requests to Tom', () => {
