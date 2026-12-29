@@ -45,7 +45,6 @@ const NO_WHATSAPP = 'Este número não tem WhatsApp';
 export const OPTED_OUT = 'Pediu para não receber campanhas';
 /** Same name as in migration 9051. */
 const OPT_OUT_TAG = 'não enviar campanhas';
-const OPT_OUT_FOOTER = 'Se não quiser receber estas mensagens, responda SAIR.';
 
 /**
  * Hand a broadcast to the queue instead of sending it now. Called from
@@ -276,12 +275,6 @@ async function runOne(
     }
     if (b.aglabs_header_media_url && plan.templateRow) {
       plan = { ...plan, templateRow: { ...plan.templateRow, header_media_url: b.aglabs_header_media_url } };
-    }
-
-    const body = plan.templateRow?.body_text ?? '';
-    const footer = plan.templateRow?.footer_text ?? '';
-    if (plan.templateRow && !/\bsair\b/i.test(`${body} ${footer}`)) {
-      plan = { ...plan, templateRow: { ...plan.templateRow, footer_text: [footer, OPT_OUT_FOOTER].filter(Boolean).join('\n') } };
     }
 
     const today = await sentInLastDay(db, b.account_id, deps.now());

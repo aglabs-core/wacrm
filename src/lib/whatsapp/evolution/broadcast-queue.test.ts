@@ -209,7 +209,7 @@ describe('runEvolutionBroadcastQueue', () => {
     expect(deps.sleep).toHaveBeenNthCalledWith(1, 23_000);
   });
 
-  it('sends first to who already talks, skips who asked to stop, says how to stop', async () => {
+  it('sends first to who already talks, skips who asked to stop, leaves the text as written', async () => {
     plan.mockResolvedValue(planWith(3));
     const people = [
       { id: 'r0', contact: { conversations: [], contact_tags: [] } },
@@ -220,7 +220,7 @@ describe('runEvolutionBroadcastQueue', () => {
     await runEvolutionBroadcastQueue(db, 50_000, clock());
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.calls[0][0].to).toContain('990002');
-    expect(send.mock.calls[0][0].template.footer_text).toContain('responda SAIR');
+    expect(send.mock.calls[0][0].template).toEqual(planWith(3).plan.templateRow);
     expect(updates.find((u) => u.row.status === 'failed')?.row.error_message).toBe('Pediu para não receber campanhas');
   });
 
