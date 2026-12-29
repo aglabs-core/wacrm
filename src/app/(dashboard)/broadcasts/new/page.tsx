@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
@@ -12,6 +12,7 @@ import { Step3Personalize } from '@/components/broadcasts/step3-personalize';
 import { Step4ScheduleSend } from '@/components/broadcasts/step4-schedule-send';
 import { useBroadcastSending } from '@/hooks/use-broadcast-sending';
 import type { AudienceConfig } from '@/lib/broadcast-audience';
+import { loadBroadcastDraft } from '@/aglabs/broadcasts/draft'; // AG LABS
 import { Check } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
@@ -36,8 +37,23 @@ export default function NewBroadcastPage() {
   >({});
   const [headerMediaUrl, setHeaderMediaUrl] = useState('');
   const [name, setName] = useState('');
+  // AG LABS: /broadcasts/new?draft=<id> continues a saved draft
+  const [draftId, setDraftId] = useState<string | null>(null);
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('draft');
+    if (!id) return;
+    void loadBroadcastDraft(createClient(), id).then((draft) => {
+      if (!draft) return;
+      setDraftId(draft.id);
+      setName(draft.name);
+      setTemplate(draft.template);
+      setAudience(draft.audience);
+      setVariables(draft.variables);
+      setHeaderMediaUrl(draft.headerMediaUrl);
+    });
+  }, []);
 
-  async function handleSend() {
+  async function handleSend(scheduledAt?: number) {
     if (!template) return;
 
     try {
@@ -54,7 +70,10 @@ export default function NewBroadcastPage() {
         },
         variables,
         headerMediaUrl,
+        scheduledAt, // AG LABS
       });
+      // AG LABS: the campaign replaces its draft
+      if (draftId) await createClient().from('broadcasts').delete().eq('id', draftId).eq('status', 'draft');
       if (interruption === 'lease_lost') toast.warning(t('toastSendTakenOver'));
       if (interruption === 'lease_error') toast.error(t('toastSendInterrupted'));
       router.push(`/broadcasts/${broadcastId}`);
@@ -69,12 +88,8 @@ export default function NewBroadcastPage() {
 
   /**
    * Writes a draft broadcast row — no recipients, no sending. The user
-   * can revisit it via the list page to finish the flow later. We
-   * don't persist the in-progress audience/variable config here
-   * because the current schema doesn't carry it past `audience_filter`
-   * and `template_variables`; those are enough for the user to
-   * recognize the draft but not to exactly round-trip into the wizard.
-   * A full resume-draft UX is a future polish.
+   * can revisit it via the list page to finish the flow later
+   * (AG LABS: "Continuar" reopens it here, see aglabs/broadcasts/draft).
    */
   async function handleSaveDraft() {
     if (!template || !name.trim()) {
@@ -95,7 +110,7 @@ export default function NewBroadcastPage() {
       return;
     }
 
-    const { error } = await supabase.from('broadcasts').insert({
+    const row = {
       user_id: user.id,
       account_id: accountId,
       name: name.trim(),
@@ -105,8 +120,11 @@ export default function NewBroadcastPage() {
       audience_filter: {
         type: audience.type,
         tagIds: audience.tagIds,
+        customField: audience.customField, // AG LABS
+        excludeTagIds: audience.excludeTagIds, // AG LABS
         countryCode: audience.countryCode,
       },
+      aglabs_header_media_url: headerMediaUrl.trim() || null, // AG LABS
       status: 'draft',
       total_recipients: 0,
       sent_count: 0,
@@ -114,7 +132,10 @@ export default function NewBroadcastPage() {
       read_count: 0,
       replied_count: 0,
       failed_count: 0,
-    });
+    };
+    const { error } = draftId
+      ? await supabase.from('broadcasts').update(row).eq('id', draftId).eq('status', 'draft')
+      : await supabase.from('broadcasts').insert(row);
 
     if (error) {
       toast.error(t('toastFailedDraft', { error: error.message }));

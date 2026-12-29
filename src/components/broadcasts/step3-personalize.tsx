@@ -142,6 +142,14 @@ export function Step3Personalize({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mediaHeaderType, template.header_media_url]);
 
+  // AG LABS: the first variable is almost always the person's name.
+  useEffect(() => {
+    if (placeholders.length === 0 || Object.keys(variables).length > 0) return;
+    const key = placeholders[0].replace(/^\{\{|\}\}$/g, '');
+    onUpdate({ [key]: { type: 'field', value: 'first_name' } });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placeholders]);
+
   const headerMediaError = useMemo<'missing' | 'invalid' | null>(() => {
     if (!mediaHeaderType) return null;
     const value = headerMediaUrl.trim();
@@ -161,7 +169,8 @@ export function Step3Personalize({
     for (const placeholder of placeholders) {
       const key = placeholder.replace(/^\{\{|\}\}$/g, '');
       const mapping = variables[key];
-      if (!mapping || !mapping.value?.trim()) {
+      // AG LABS: a fixed value of "{{1}}" would reach the customer as typed
+      if (!mapping || !mapping.value?.trim() || (mapping.type === 'static' && /\{\{.*\}\}/.test(mapping.value))) {
         missing.push(placeholder);
       }
     }

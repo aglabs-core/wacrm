@@ -17,6 +17,7 @@ import { Radio, Plus, Loader2 } from 'lucide-react';
 import { useCan } from '@/hooks/use-can';
 import { GatedButton } from '@/components/ui/gated-button';
 import { getBroadcastStatus } from '@/lib/broadcast-status';
+import { isPausedBroadcast } from '@/aglabs/broadcasts/paused'; // AG LABS
 import { useTranslations } from 'next-intl';
 import { useEvolutionCopy } from '@/hooks/use-evolution-copy' // AG LABS
 
@@ -270,13 +271,13 @@ export default function BroadcastsPage() {
                       <span
                         className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium ${status.classes}`}
                       >
-                        {status.pulse && (
+                        {status.pulse && !isPausedBroadcast(broadcast) && (
                           <span className="relative flex h-1.5 w-1.5">
                             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-yellow-400 opacity-75" />
                             <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-yellow-400" />
                           </span>
                         )}
-                        {tStatus(status.label)}
+                        {isPausedBroadcast(broadcast) ? 'Pausada' : tStatus(status.label)}
                       </span>
                     </TableCell>
                     <TableCell className="hidden text-muted-foreground sm:table-cell">

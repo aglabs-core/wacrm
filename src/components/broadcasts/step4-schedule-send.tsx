@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { countAudience, type AudienceConfig } from '@/lib/broadcast-audience';
 import { phoneCountryOptions } from '@/lib/contacts/phone-country';
 import { createClient } from '@/lib/supabase/client';
+import { toast } from 'sonner'; // AG LABS
 import { MessageTemplate } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,14 +20,15 @@ import {
 import { ArrowLeft, Send, Loader2, Users, Save } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useWhatsAppProvider } from '@/hooks/use-whatsapp-provider'; // AG LABS
-import { estimateQueueMinutes } from '@/lib/whatsapp/evolution/pacing'; // AG LABS
+import { SendTiming, useBroadcastPacing, type SendAt } from '@/aglabs/broadcasts/send-timing'; // AG LABS
+import { brasiliaInstant, scheduleProblem, whenText } from '@/lib/whatsapp/evolution/pacing'; // AG LABS
 
 interface Step4Props {
   name: string;
   onNameChange: (name: string) => void;
   template: MessageTemplate;
   audience: AudienceConfig;
-  onSend: () => void;
+  onSend: (scheduledAt?: number) => void;
   onSaveDraft?: () => void;
   onBack: () => void;
   isProcessing: boolean;
@@ -47,6 +49,11 @@ export function Step4ScheduleSend({
   const t = useTranslations('Broadcasts.wizard');
   const locale = useLocale();
   const isEvolution = useWhatsAppProvider() === 'evolution'; // AG LABS: paced queue
+  // AG LABS: on QR Code a campaign can wait for a chosen time.
+  const pacing = useBroadcastPacing(isEvolution);
+  const [sendAt, setSendAt] = useState<SendAt>(null);
+  const scheduledAt = isEvolution && sendAt !== null ? brasiliaInstant(sendAt) : null;
+  const isScheduling = isEvolution && sendAt !== null;
   const [showConfirm, setShowConfirm] = useState(false);
   const [estimatedReach, setEstimatedReach] = useState<number>(0);
   const [loadingReach, setLoadingReach] = useState(true);
@@ -137,9 +144,7 @@ export function Step4ScheduleSend({
       </div>
 
       {isEvolution && !loadingReach && ( // AG LABS
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm text-foreground">
-          {t('scheduleSend.evolutionQueueNotice', { minutes: Math.max(1, estimateQueueMinutes(estimatedReach)) })}
-        </div>
+        <SendTiming count={estimatedReach} pacing={pacing} value={sendAt} onChange={setSendAt} disabled={isProcessing} />
       )}
 
       {/* Processing overlay */}
@@ -185,7 +190,15 @@ export function Step4ScheduleSend({
             </Button>
           )}
 
-          <Dialog open={showConfirm} onOpenChange={setShowConfirm}>
+          <Dialog
+            open={showConfirm}
+            onOpenChange={(open) => {
+              // AG LABS: checked on the click, the clock kept running
+              const problem = open && isScheduling ? scheduleProblem(scheduledAt, Date.now(), pacing) : null;
+              if (problem) toast.error(problem);
+              else setShowConfirm(open);
+            }}
+          >
           <DialogTrigger
             render={
               <Button
@@ -195,19 +208,21 @@ export function Step4ScheduleSend({
             }
           >
             <Send className="h-4 w-4" />
-            {t('scheduleSend.sendNow')}
+            {isScheduling ? 'Agendar' : t('scheduleSend.sendNow')}
           </DialogTrigger>
           <DialogContent className="border-border bg-popover sm:max-w-md">
             <DialogHeader>
-              <DialogTitle className="text-popover-foreground">{t('scheduleSend.confirmTitle')}</DialogTitle>
+              <DialogTitle className="text-popover-foreground">{isScheduling ? 'Agendar esta campanha?' : t('scheduleSend.confirmTitle')}</DialogTitle>
               <DialogDescription className="text-muted-foreground">
-                {t.rich('scheduleSend.confirmDesc', {
-                  count: estimatedReach,
-                  template: template.name,
-                  b: (chunks) => (
-                    <span className="font-medium text-popover-foreground">{chunks}</span>
-                  ),
-                })}
+                {isScheduling && scheduledAt !== null
+                  ? `O modelo ${template.name} vai para ${estimatedReach} ${estimatedReach === 1 ? 'pessoa' : 'pessoas'} a partir de ${whenText(scheduledAt)}. Até lá, dá para cancelar.`
+                  : t.rich('scheduleSend.confirmDesc', {
+                      count: estimatedReach,
+                      template: template.name,
+                      b: (chunks) => (
+                        <span className="font-medium text-popover-foreground">{chunks}</span>
+                      ),
+                    })}
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
@@ -221,12 +236,12 @@ export function Step4ScheduleSend({
               <Button
                 onClick={() => {
                   setShowConfirm(false);
-                  onSend();
+                  onSend(scheduledAt ?? undefined);
                 }}
                 className="bg-primary text-primary-foreground hover:bg-primary/90"
               >
                 <Send className="h-4 w-4" />
-                {t('scheduleSend.sendNow')}
+                {isScheduling ? 'Agendar' : t('scheduleSend.sendNow')}
               </Button>
             </DialogFooter>
           </DialogContent>

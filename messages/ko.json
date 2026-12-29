@@ -440,7 +440,10 @@
         "document": "문서",
         "audio": "오디오"
       },
-      "uploadFailed": "업로드에 실패했습니다."
+      "uploadFailed": "업로드에 실패했습니다.",
+      "dropHere": "여기에 놓아 첨부",
+      "dropUnsupported": "지원하지 않는 파일 형식입니다. 이미지(JPG, PNG), MP4 동영상, PDF 또는 Office 문서를 사용하세요.",
+      "dropOneAtATime": "한 번에 한 파일만 가능합니다. 첫 번째 파일을 첨부했습니다."
     },
     "bubble": {
       "photo": "사진",
@@ -715,7 +718,8 @@
       "toastCustomFieldsFailed": "커스텀 필드를 저장하지 못했습니다",
       "toastTemplateSent": "\"{name}\" 템플릿을 보냈습니다",
       "toastTemplateFailed": "템플릿을 보내지 못했습니다: {reason}",
-      "networkError": "네트워크 오류"
+      "networkError": "네트워크 오류",
+      "toastPhoneTaken": "이 번호는 이미 {name} 연락처에 있습니다. 해당 연락처를 열어 수정하세요."
     },
     "importModal": {
       "title": "연락처 가져오기",
@@ -768,7 +772,11 @@
       "toastError": "가져오기 실패",
       "notAuthenticated": "인증되지 않았습니다",
       "notLinkedToAccount": "프로필이 계정에 연결되어 있지 않습니다.",
-      "toastTagsSkippedMore": " (외 {count}개)"
+      "toastTagsSkippedMore": " (외 {count}개)",
+      "updateExisting": "기존 연락처 업데이트",
+      "updateExistingHint": "번호로 찾습니다. 빈 셀은 아무것도 지우지 않으며 태그는 추가됩니다.",
+      "resultUpdated": "{count}개 업데이트됨",
+      "toastUpdated": "{count, plural, other {연락처 #개 업데이트됨}}"
     },
     "customFields": {
       "title": "커스텀 필드",
@@ -1104,6 +1112,7 @@
         "noCustomFields": "커스텀 필드 없음",
         "unmappedWarning": "계속하기 전에 모든 자리표시자를 매핑하세요 — 아직 <mono>{keys}</mono>이(가) 비어 있습니다. 그대로 두면 해당 자리표시자가 빈 문자열로 Meta에 전송됩니다.",
         "fieldMap": {
+          "first_name": "이름만",
           "name": "이름",
           "phone": "전화번호",
           "email": "이메일",
@@ -1133,7 +1142,6 @@
         "progressDesc": "수신자 {total}명 중 {current}명 처리 중...",
         "toastFailedPreview": "미리보기 데이터를 불러오지 못했습니다",
         "estimatedReach": "예상 도달 수",
-        "evolutionQueueNotice": "이 번호는 QR 코드로 연결되어 있습니다. 차단을 피하기 위해 메시지는 무작위 간격과 일일 한도를 두고 한 번에 하나씩 발송됩니다. 예상 시간: 약 {minutes}분. 이 페이지를 닫아도 됩니다.",
         "language": "언어",
         "confirmTitle": "브로드캐스트 확인",
         "confirmDesc": "<b>{template}</b> 템플릿으로 연락처 <b>{count, number}</b>명에게 이 브로드캐스트를 보내려고 합니다. 이 작업은 되돌릴 수 없습니다."

@@ -5,6 +5,7 @@ import {
   phonesMatch,
   phoneVariants,
 } from "@/lib/whatsapp/phone-utils";
+import { brazilMobileVariant } from "@/lib/whatsapp/br-mobile"; // AG LABS
 
 /**
  * Contact de-duplication helpers, shared by the WhatsApp webhook, the
@@ -71,7 +72,9 @@ export function pickBestPhoneMatch<T extends { phone: string }>(
  * exact matches but only warns on fuzzy ones.
  */
 export function isExactMatch(existing: ExistingContact, phone: string): boolean {
-  return normalizeKey(existing.phone) === normalizeKey(phone);
+  const a = normalizeKey(existing.phone);
+  const b = normalizeKey(phone);
+  return a === b || brazilMobileVariant(a) === b; // AG LABS: same mobile, with or without the 9
 }
 
 /**
@@ -112,7 +115,8 @@ export function dedupeByPhone<T extends { phone: string }>(
       invalid++;
       continue;
     }
-    if (seen.has(key)) {
+    // AG LABS: with and without the 9 is the same Brazilian mobile
+    if (seen.has(key) || seen.has(brazilMobileVariant(key) ?? '')) {
       duplicates++;
       continue;
     }

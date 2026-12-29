@@ -25,6 +25,9 @@ const pt: Record<string, Tree> = {
     deleteLocalDesc:
       '"{name}" será excluído. Disparos e automações que usam este modelo deixarão de enviá-lo. Não é possível desfazer.',
   },
+  'Inbox.messageThread': {
+    sendTemplateHint: 'Escreva a primeira mensagem para iniciar a conversa',
+  },
   'Inbox.templatePicker': {
     pickTemplate: 'Escolha um modelo para enviar a este contato.',
     fillPlaceholders: 'Preencha as variáveis para visualizar e enviar este modelo.',
@@ -72,6 +75,9 @@ const en: Record<string, Tree> = {
     sampleValues: 'Sample values (used in the preview)',
     deleteLocalDesc:
       '"{name}" will be deleted. Broadcasts and automations using this template will stop sending it. This cannot be undone.',
+  },
+  'Inbox.messageThread': {
+    sendTemplateHint: 'Write the first message to start the conversation',
   },
   'Inbox.templatePicker': {
     pickTemplate: 'Choose a template to send to this contact.',

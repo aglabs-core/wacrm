@@ -442,6 +442,9 @@ export interface Broadcast {
    */
   delivery_locked_at?: string | null;
   delivery_lease_until?: string | null;
+  /** AG LABS: paced queue for WhatsApp by QR Code. */
+  aglabs_queued?: boolean;
+  aglabs_next_send_at?: string | null;
   created_at: string;
 }
 

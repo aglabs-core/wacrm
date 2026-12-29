@@ -20,7 +20,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { TOM_AI_PATH } from "@/aglabs/ai/setup-paths";
 import { AI_CONNECTED_EVENT, isConnected, loadAiConfigState } from "@/aglabs/agent/ai-config-client";
-import { AUTONOMOUS_KINDS, isOperatorAction, parseAction, type AssistantAction, type ChatTurn } from "./protocol";
+import { AUTONOMOUS_KINDS, SETUP_KINDS, isOperatorAction, parseAction, templateRequest, type AssistantAction, type ChatTurn } from "./protocol";
 
 export type ActionStatus = "pending" | "running" | "done" | "dismissed" | "undone";
 
@@ -47,6 +47,8 @@ export interface ChatMessage {
   /** A user request's context (the conversation picked in the briefing),
    * kept so "Tentar de novo" asks with the same one. */
   focus?: { conversationId: string };
+  /** An image the person attached (CRM media address). */
+  image?: string;
 }
 
 interface ChatContextValue {
@@ -59,7 +61,7 @@ interface ChatContextValue {
   /** Sends the last request again, replacing the failed answer. */
   retry: () => void;
   /** `focus`: a conversation the assistant should read before answering. */
-  send: (text: string, opts?: { focus?: { conversationId: string } }) => Promise<void>;
+  send: (text: string, opts?: { focus?: { conversationId: string }; image?: string }) => Promise<void>;
   /** Resolves true when the card was applied. */
   confirm: (messageId: string, index: number) => Promise<boolean>;
   /** Reverts an applied note or stage move. */
@@ -82,7 +84,8 @@ function newId(): string {
 
 /** What the model sees of its own earlier answer, cards included. */
 function turnText(m: ChatMessage): string {
-  if (m.role === "user" || !m.actions?.length) return m.content;
+  if (m.role === "user") return m.image ? `${m.content}\n[imagem anexada]` : m.content;
+  if (!m.actions?.length) return m.content;
   const notes = m.actions.map(({ action, status }) => {
     const what =
       action.kind === "automation"
@@ -106,7 +109,10 @@ function turnText(m: ChatMessage): string {
                         : action.kind === "deal"
                           ? `negócio "${action.title}" para ${action.contactName}`
                           : action.kind === "tag" ? `tag "${action.name}"`
-                          : action.kind === "send" ? `envio para ${action.contactName}`
+                          : action.kind === "tag_create" ? `tags ${action.names.join(", ")}`
+                          : action.kind === "custom_field" ? `campo personalizado "${action.name}"`
+                          : action.kind === "campaign" ? `campanha "${action.name}" para ${action.count ?? "?"} pessoas`
+                          : action.kind === "send" || action.kind === "send_to" ? `envio para ${action.contactName}`
                           : action.kind === "deal_close" ? `resultado do negócio "${action.dealTitle}"`
                           : `link ${action.href}`;
     const state =
@@ -209,6 +215,7 @@ export function restoreMessages(raw: unknown, canConnect = true): ChatMessage[] 
       actions,
       error: r.error === true,
       ...(r.role === "user" && typeof focusId === "string" && focusId && { focus: { conversationId: focusId } }),
+      ...(r.role === "user" && typeof r.image === "string" && r.image.startsWith("/api/media/") && { image: r.image }),
     });
   }
   return out;
@@ -273,6 +280,24 @@ class ApplyError extends Error {
   }
 }
 
+/** Saves the template in Configurações → Modelos, through the same route as
+ *  the editor. The name is unique, so a repeat never creates a second one. */
+async function saveTemplate(action: Extract<AssistantAction, { kind: "template" }>): Promise<{ href?: string }> {
+  let res: Response;
+  try {
+    res = await fetch("/api/whatsapp/templates/submit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(templateRequest(action)),
+    });
+  } catch {
+    throw new ApplyError("Sem conexão. Tente de novo.", true);
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApplyError(typeof data?.error === "string" ? data.error : "não consegui salvar o modelo", true);
+  return { href: "/settings?tab=templates" };
+}
+
 /** Creates the item of a card through the server, once per card id. */
 async function applyAction(item: ChatAction, automatic = false): Promise<{ href?: string; undone?: boolean }> {
   if (item.action.kind === "open") return { href: item.action.href };
@@ -285,6 +310,7 @@ async function applyAction(item: ChatAction, automatic = false): Promise<{ href?
     }
     return { href: `/inbox?c=${item.action.conversationId}` };
   }
+  if (item.action.kind === "template") return saveTemplate(item.action);
   let res: Response;
   try {
     res = await fetch("/api/aglabs/assistant/apply", {
@@ -304,7 +330,11 @@ async function applyAction(item: ChatAction, automatic = false): Promise<{ href?
 
 const DONE_TOAST: Record<AssistantAction["kind"], string | null> = {
   quick_reply: "Resposta rápida salva para a equipe.",
-  template: null,
+  template: "Modelo salvo em Configurações.",
+  tag_create: "Tags disponíveis para a equipe.",
+  custom_field: "Campo criado na ficha dos contatos.",
+  campaign: "Campanha criada. Acompanhe em Campanhas.",
+  send_to: null,
   automation: "Automação criada desligada. Revise e ative no editor.",
   open: null,
   message_draft: "Mensagem copiada. Cole na conversa, revise e envie.",
@@ -412,11 +442,11 @@ export function AssistantChatProvider({ children }: { children: ReactNode }) {
   }, [hasConnectHelp, update]);
 
   const send = useCallback(
-    async (text: string, opts?: { focus?: { conversationId: string } }) => {
-      const content = text.trim();
+    async (text: string, opts?: { focus?: { conversationId: string }; image?: string }) => {
+      const content = text.trim() || (opts?.image ? "Use esta imagem." : "");
       if (!content || busy) return;
       const focus = opts?.focus?.conversationId ? { conversationId: opts.focus.conversationId } : undefined;
-      const userMsg: ChatMessage = { id: newId(), role: "user", content, ...(focus && { focus }) };
+      const userMsg: ChatMessage = { id: newId(), role: "user", content, ...(focus && { focus }), ...(opts?.image && { image: opts.image }) };
       const history = [...messagesRef.current.filter((m) => !m.error), userMsg];
       update((prev) => [...prev, userMsg]);
       setBusy(true);
@@ -430,11 +460,13 @@ export function AssistantChatProvider({ children }: { children: ReactNode }) {
         setDraft(written);
       };
       try {
-        const turns: ChatTurn[] = history.slice(-TURNS_SENT).map((m) => ({ role: m.role, content: turnText(m) }));
+        const recent = history.slice(-TURNS_SENT);
+        const imageUrl = recent.findLast((m) => m.image)?.image;
+        const turns: ChatTurn[] = recent.map((m) => ({ role: m.role, content: turnText(m) }));
         const res = await fetch("/api/aglabs/assistant", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ messages: turns, focus, stream: true }),
+          body: JSON.stringify({ messages: turns, focus, stream: true, ...(imageUrl && { image: { url: imageUrl, current: imageUrl === opts?.image } }) }),
           signal: controller.signal,
         });
         // Reading the body can still be stopped: an abort here rejects and
@@ -470,7 +502,7 @@ export function AssistantChatProvider({ children }: { children: ReactNode }) {
               if (!operator?.id) return a;
               return { ...a, id: operator.id, operator, ...(operator.auto && { status: "running", auto: true }) };
             }
-            return autonomous && AUTONOMOUS_KINDS.has(a.action.kind) ? { ...a, status: "running", auto: true } : a;
+            return autonomous && (AUTONOMOUS_KINDS.has(a.action.kind) || SETUP_KINDS.has(a.action.kind)) ? { ...a, status: "running", auto: true } : a;
           }
         );
         const messageId = newId();
@@ -539,7 +571,7 @@ export function AssistantChatProvider({ children }: { children: ReactNode }) {
     const kept = list.slice(0, i);
     messagesRef.current = kept;
     update(() => kept);
-    void send(last.content, last.focus ? { focus: last.focus } : undefined);
+    void send(last.content, { focus: last.focus, image: last.image });
   }, [busy, send, update]);
 
   const setActionStatus = useCallback(

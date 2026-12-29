@@ -15,6 +15,7 @@ import {
   type WaIdentity,
 } from '@/lib/whatsapp/wa-identity'
 import { findExistingContact, isUniqueViolation } from '@/lib/contacts/dedupe'
+import { recordRepliedCampaign } from '@/aglabs/broadcasts/reply-context' // AG LABS
 import { reopenClosedConversation } from '@/lib/conversations/reopen'
 import { claimFirstInboundMessage } from '@/lib/conversations/first-inbound'
 import { captureReferralSource } from '@/lib/contacts/referral-source'
@@ -555,9 +556,11 @@ async function handleStatusUpdate(
  * Runs on a best-effort basis — failures here must not break the
  * main inbound-message flow, so errors are swallowed with a log.
  */
-async function flagBroadcastReplyIfAny(accountId: string, contactId: string) {
+async function flagBroadcastReplyIfAny(accountId: string, contactId: string, conversationId: string) {
   try {
-    await flagBroadcastReply(supabaseAdmin(), accountId, contactId)
+    const outcome = await flagBroadcastReply(supabaseAdmin(), accountId, contactId)
+    // AG LABS: the answered campaign message joins the conversation
+    if (outcome === 'updated') await recordRepliedCampaign(supabaseAdmin(), accountId, contactId, conversationId)
   } catch (err) {
     console.error('flagBroadcastReplyIfAny failed:', err)
   }
@@ -994,7 +997,7 @@ async function processMessage(
   // If this contact was a recent broadcast recipient, flag the reply
   // so the broadcast's `replied_count` advances (via the aggregate
   // trigger installed in migration 003).
-  await flagBroadcastReplyIfAny(accountId, contactRecord.id)
+  await flagBroadcastReplyIfAny(accountId, contactRecord.id, conversation.id)
 
   // ============================================================
   // Flow runner dispatch.

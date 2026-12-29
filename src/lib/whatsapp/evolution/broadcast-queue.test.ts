@@ -25,6 +25,7 @@ vi.mock('@/lib/whatsapp/meta-api', () => ({
   sendTemplateMessage: (...a: unknown[]) => send(...a),
 }));
 
+import { EvolutionApiError } from './client';
 import { queueEvolutionBroadcast, runEvolutionBroadcastQueue } from './broadcast-queue';
 
 type Update = { table: string; row: Record<string, unknown> };
@@ -37,7 +38,7 @@ function fakeDb(opts: { due: unknown[]; sentToday?: number; config?: Record<stri
       let head = false;
       const b: Record<string, unknown> = {};
       const chain = () => b;
-      for (const op of ['eq', 'or', 'order', 'limit', 'gte', 'in']) b[op] = vi.fn(chain);
+      for (const op of ['eq', 'or', 'order', 'limit', 'gte', 'lte', 'in']) b[op] = vi.fn(chain);
       b.select = vi.fn((_c: string, o?: { head?: boolean }) => {
         head = !!o?.head;
         return b;
@@ -80,7 +81,10 @@ function planWith(n: number) {
   };
 }
 
-function clock(start = 1_000_000) {
+/** 29/12/2026, 10h in Brasília. */
+const MORNING = Date.parse('2026-12-29T10:00:00-03:00');
+
+function clock(start = MORNING) {
   let t = start;
   return {
     now: () => t,
@@ -124,6 +128,13 @@ describe('runEvolutionBroadcastQueue', () => {
     expect(r).toMatchObject({ sent: 1, limited: 1 });
   });
 
+  it('stops between messages when the campaign is paused', async () => {
+    plan.mockResolvedValue(planWith(10));
+    const { db } = fakeDb({ due, config: { aglabs_queued: false } });
+
+    expect(await runEvolutionBroadcastQueue(db, 50_000, clock())).toMatchObject({ sent: 1 });
+  });
+
   it('skips a broadcast another tick is already sending', async () => {
     claim.mockResolvedValue(false);
     const { db } = fakeDb({ due });
@@ -133,6 +144,49 @@ describe('runEvolutionBroadcastQueue', () => {
     expect(r.sent).toBe(0);
     expect(plan).not.toHaveBeenCalled();
     expect(release).not.toHaveBeenCalled();
+  });
+
+  const nextAt = (updates: Update[]) => updates.filter((u) => 'aglabs_next_send_at' in u.row).at(-1)?.row.aglabs_next_send_at;
+
+  it('waits for the morning outside the sending hours', async () => {
+    plan.mockResolvedValue(planWith(3));
+    const { db, updates } = fakeDb({ due });
+    const night = clock(Date.parse('2026-12-29T23:30:00-03:00'));
+    expect(await runEvolutionBroadcastQueue(db, 50_000, night)).toMatchObject({ sent: 0, failed: 0 });
+    expect(send).not.toHaveBeenCalled();
+    expect(nextAt(updates)).toBe('2026-12-30T11:00:00.000Z');
+    expect(release).toHaveBeenCalled();
+  });
+
+  it('stops at closing time and continues the next day', async () => {
+    plan.mockResolvedValue(planWith(3));
+    const { db, updates } = fakeDb({ due });
+    const closing = clock(Date.parse('2026-12-29T19:59:55-03:00'));
+    expect(await runEvolutionBroadcastQueue(db, 50_000, closing)).toMatchObject({ sent: 1 });
+    expect(nextAt(updates)).toBe('2026-12-30T11:00:00.000Z');
+  });
+
+  it('fails nobody while WhatsApp is disconnected', async () => {
+    plan.mockResolvedValue(planWith(3));
+    const { db, updates } = fakeDb({ due, config: { status: 'disconnected' } });
+    expect(await runEvolutionBroadcastQueue(db, 50_000, clock())).toMatchObject({ sent: 0, failed: 0 });
+    expect(send).not.toHaveBeenCalled();
+    expect(nextAt(updates)).toBe('2026-12-29T13:05:00.000Z');
+  });
+
+  it('keeps the person pending when the connection drops midway', async () => {
+    plan.mockResolvedValue(planWith(3));
+    send.mockResolvedValueOnce({ messageId: 'm' });
+    send.mockRejectedValue(new EvolutionApiError({ message: 'Connection Closed', status: 500, endpoint: 'send' }));
+    const { db, updates } = fakeDb({ due });
+    expect(await runEvolutionBroadcastQueue(db, 50_000, clock())).toMatchObject({ sent: 1, failed: 0 });
+    expect(updates.some((u) => u.row.status === 'failed')).toBe(false);
+  });
+
+  it('starts scheduled campaigns when their time comes', async () => {
+    const { db, updates } = fakeDb({ due: [] });
+    await runEvolutionBroadcastQueue(db, 50_000, clock());
+    expect(updates[0]).toMatchObject({ table: 'broadcasts', row: { status: 'sending' } });
   });
 
   it('uses the media chosen in the wizard', async () => {

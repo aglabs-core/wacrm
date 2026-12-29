@@ -22,11 +22,17 @@ import { chunk } from '@/lib/supabase/paged-query';
 import {
   DAILY_LIMIT_RETRY_MS,
   DAY_MS,
+  PACING_COLUMNS,
+  nextAllowedAt,
   nextDelayMs,
   pacingFromConfig,
 } from './pacing';
+import { EvolutionApiError } from './client';
 
 export * from './pacing';
+
+/** WhatsApp offline: nobody is marked as failed, the queue tries again later. */
+const OFFLINE_RETRY_MS = 5 * 60 * 1000;
 
 /**
  * Hand a broadcast to the queue instead of sending it now. Called from
@@ -45,7 +51,7 @@ export async function queueEvolutionBroadcast(
       .in('id', ids)
       .eq('status', 'failed');
   }
-  await db
+  const { error } = await db
     .from('broadcasts')
     .update({
       status: 'sending',
@@ -54,6 +60,7 @@ export async function queueEvolutionBroadcast(
       updated_at: new Date().toISOString(),
     })
     .eq('id', plan.broadcastId);
+  if (error) throw new Error(error.message);
 }
 
 export interface QueueDeps {
@@ -90,12 +97,22 @@ export async function runEvolutionBroadcastQueue(
   const deadline = deps.now() + budgetMs;
   const result: QueueRunResult = { broadcasts: 0, sent: 0, failed: 0, limited: 0 };
 
+  // A scheduled campaign joins the queue when its time comes.
+  const nowIso = new Date(deps.now()).toISOString();
+  const promoted = await db
+    .from('broadcasts')
+    .update({ status: 'sending', updated_at: nowIso })
+    .eq('status', 'scheduled')
+    .eq('aglabs_queued', true)
+    .lte('aglabs_next_send_at', nowIso);
+  if (promoted.error) throw new Error(promoted.error.message);
+
   const { data: due, error } = await db
     .from('broadcasts')
     .select('id, account_id, aglabs_header_media_url')
     .eq('aglabs_queued', true)
     .eq('status', 'sending')
-    .or(`aglabs_next_send_at.is.null,aglabs_next_send_at.lte.${new Date(deps.now()).toISOString()}`)
+    .or(`aglabs_next_send_at.is.null,aglabs_next_send_at.lte.${nowIso}`)
     .order('created_at', { ascending: true })
     .limit(100);
   if (error) throw new Error(error.message);
@@ -130,6 +147,12 @@ async function setNextSendAt(db: SupabaseClient, id: string, at: number): Promis
     .eq('id', id);
 }
 
+/** "Pausar envio" takes the campaign out of the queue, also mid-tick. */
+async function isPaused(db: SupabaseClient, id: string): Promise<boolean> {
+  const { data } = await db.from('broadcasts').select('aglabs_queued').eq('id', id).maybeSingle();
+  return data?.aglabs_queued === false;
+}
+
 async function sentInLastDay(db: SupabaseClient, accountId: string, now: number): Promise<number> {
   const { count } = await db
     .from('broadcast_recipients')
@@ -149,6 +172,22 @@ async function runOne(
   if (!(await claimBroadcastDelivery(db, b.account_id, b.id, new Date(deps.now())))) return out;
 
   try {
+    const { data: config } = await db
+      .from('whatsapp_config')
+      .select(`status, ${PACING_COLUMNS}`)
+      .eq('account_id', b.account_id)
+      .maybeSingle();
+    const pacing = pacingFromConfig(config as Record<string, unknown> | null);
+    const opensAt = nextAllowedAt(deps.now(), pacing);
+    if (opensAt > deps.now()) {
+      await setNextSendAt(db, b.id, opensAt);
+      return out;
+    }
+    if (config && (config as { status?: string }).status === 'disconnected') {
+      await setNextSendAt(db, b.id, deps.now() + OFFLINE_RETRY_MS);
+      return out;
+    }
+
     let plan: BroadcastPlan;
     try {
       ({ plan } = await planBroadcastResume(db, b.account_id, b.id, 'pending'));
@@ -163,29 +202,27 @@ async function runOne(
       plan = { ...plan, templateRow: { ...plan.templateRow, header_media_url: b.aglabs_header_media_url } };
     }
 
-    const { data: config } = await db
-      .from('whatsapp_config')
-      .select('aglabs_broadcast_min_delay_s, aglabs_broadcast_max_delay_s, aglabs_broadcast_daily_limit')
-      .eq('account_id', b.account_id)
-      .maybeSingle();
-    const pacing = pacingFromConfig(config as Record<string, unknown> | null);
     let used = await sentInLastDay(db, b.account_id, deps.now());
 
     for (let i = 0; i < plan.planned.length; i++) {
+      if (i > 0 && (await isPaused(db, b.id))) break;
       if (used >= pacing.dailyLimit) {
         out.limited = true;
         await setNextSendAt(db, b.id, deps.now() + DAILY_LIMIT_RETRY_MS);
         break;
       }
-      const ok = await sendOne(db, plan, plan.planned[i]);
-      if (ok) {
+      const outcome = await sendOne(db, plan, plan.planned[i], deps);
+      if (outcome === 'sent') {
         out.sent += 1;
         used += 1;
-      } else {
+      } else if (outcome === 'failed') {
         out.failed += 1;
+      } else {
+        await setNextSendAt(db, b.id, deps.now() + OFFLINE_RETRY_MS);
+        break;
       }
 
-      const next = deps.now() + nextDelayMs(pacing, deps.random);
+      const next = nextAllowedAt(deps.now() + nextDelayMs(pacing, deps.random), pacing);
       if (i === plan.planned.length - 1) break;
       if (next > deadline) {
         await setNextSendAt(db, b.id, next);
@@ -204,11 +241,27 @@ async function runOne(
   }
 }
 
+/** The number is not connected: this message certainly did not go out. */
+function isOffline(e: unknown): boolean {
+  return e instanceof EvolutionApiError && !e.timedOut && /connection closed|not connected|disconnected/i.test(e.message);
+}
+
+/** Losing "sent" would send the same message again on the next tick. */
+async function saveOutcome(db: SupabaseClient, id: string, row: Record<string, unknown>, deps: QueueDeps): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    const { error } = await db.from('broadcast_recipients').update(row).eq('id', id);
+    if (!error) return;
+    if (attempt === 4) throw new Error(`recipient ${id} not saved: ${error.message}`);
+    await deps.sleep(attempt * 500);
+  }
+}
+
 async function sendOne(
   db: SupabaseClient,
   plan: BroadcastPlan,
-  recipient: BroadcastPlan['planned'][number]
-): Promise<boolean> {
+  recipient: BroadcastPlan['planned'][number],
+  deps: QueueDeps
+): Promise<'sent' | 'failed' | 'offline'> {
   let messageId: string | null = null;
   let lastError: string | null = null;
   for (const variant of phoneVariants(recipient.phone)) {
@@ -227,18 +280,19 @@ async function sendOne(
       lastError = null;
       break;
     } catch (e) {
+      if (isOffline(e)) return 'offline';
       lastError = e instanceof Error ? e.message : 'Unknown error';
       if (!isRecipientNotAllowedError(lastError)) break;
     }
   }
 
-  await db
-    .from('broadcast_recipients')
-    .update(
-      messageId
-        ? { status: 'sent', sent_at: new Date().toISOString(), whatsapp_message_id: messageId, error_message: null }
-        : { status: 'failed', error_message: lastError || 'Unknown error' }
-    )
-    .eq('id', recipient.recipientRowId);
-  return messageId !== null;
+  await saveOutcome(
+    db,
+    recipient.recipientRowId,
+    messageId
+      ? { status: 'sent', sent_at: new Date().toISOString(), whatsapp_message_id: messageId, error_message: null }
+      : { status: 'failed', error_message: lastError || 'Unknown error' },
+    deps
+  );
+  return messageId !== null ? 'sent' : 'failed';
 }

@@ -5,7 +5,8 @@
 // Validation runs here; the database function aglabs_apply_assistant_action
 // (migration 9006) then creates the item and records the card in one
 // transaction, so a failure saves nothing and a repeat returns the first
-// result. Message templates are never applied here: they open the editor.
+// result. Message templates go through /api/whatsapp/templates/submit, like
+// the editor. Campaigns: campaign-server.ts.
 import { randomUUID } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import {
@@ -15,6 +16,11 @@ import {
   toErrorResponse,
 } from '@/lib/auth/account'
 import { applyOperation } from '@/aglabs/assistant/operator-server'
+import { applyCampaign } from '@/aglabs/assistant/campaign-server'
+import { resolveImportTagIds } from '@/lib/contacts/resolve-import-tags'
+import { hasMinRole } from '@/lib/auth/roles'
+import { parseMediaUrl } from '@/lib/storage/media-ref'
+import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { supabaseAdmin } from '@/lib/ai/admin-client'
 import { flattenSteps } from '@/lib/automations/steps-tree'
 import type { BuilderStepInput } from '@/lib/automations/steps-tree'
@@ -53,6 +59,35 @@ export async function POST(request: Request) {
     const id = typeof body?.id === 'string' && UUID.test(body.id) ? body.id : null
     const action = parseAction(body?.action)
     if (!id || !action) return invalid()
+    const imageUrl = 'imageUrl' in action ? action.imageUrl : undefined
+    if (imageUrl) {
+      const owner = parseMediaUrl(imageUrl)?.owner
+      if (owner?.kind !== 'account' || owner.id !== accountId) return invalid()
+    }
+    if (action.kind === 'campaign') {
+      const limit = checkRateLimit(`tom-campaign:${userId}`, RATE_LIMITS.send)
+      if (!limit.success) return rateLimitResponse(limit)
+      const { status, ...result } = await applyCampaign(actor, id, action)
+      return NextResponse.json(result, { status: status ?? 200, headers })
+    }
+    if (action.kind === 'tag_create' || action.kind === 'custom_field') {
+      if (!hasMinRole(actor.role, 'admin')) return refuse('Só um administrador pode criar tags e campos.')
+      // Both reuse what already has the name, so a repeat creates nothing.
+      if (action.kind === 'tag_create') {
+        await resolveImportTagIds(actor.supabase, { accountId, userId, tagNames: action.names, canCreateTags: true })
+      } else {
+        const { data: fields, error } = await actor.supabase.from('custom_fields').select('field_name').eq('account_id', accountId)
+        if (error) throw error
+        const same = (n: string) => n.trim().toLowerCase() === action.name.toLowerCase()
+        if (!fields?.some((f) => same(f.field_name))) {
+          const { error: insertError } = await actor.supabase
+            .from('custom_fields')
+            .insert({ account_id: accountId, user_id: userId, field_name: action.name, field_type: 'text' })
+          if (insertError) throw insertError
+        }
+      }
+      return NextResponse.json({ href: '/settings?tab=fields' }, { headers })
+    }
     if (isOperatorAction(action)) {
       const { status, ...result } = await applyOperation(actor, id, action, body?.operator, body?.automatic === true)
       return NextResponse.json(result, { status: status ?? 200, headers })

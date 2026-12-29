@@ -440,7 +440,10 @@
         "document": "documento",
         "audio": "áudio"
       },
-      "uploadFailed": "Falha ao enviar o arquivo."
+      "uploadFailed": "Falha ao enviar o arquivo.",
+      "dropHere": "Solte aqui para anexar",
+      "dropUnsupported": "Este tipo de arquivo não é aceito. Use imagem (JPG, PNG), vídeo MP4, PDF ou documento do Office.",
+      "dropOneAtATime": "Um arquivo por vez: anexei o primeiro."
     },
     "bubble": {
       "photo": "Foto",
@@ -715,11 +718,12 @@
       "toastCustomFieldsFailed": "Falha ao salvar os campos personalizados",
       "toastTemplateSent": "Modelo \"{name}\" enviado",
       "toastTemplateFailed": "Falha ao enviar o modelo: {reason}",
-      "networkError": "erro de rede"
+      "networkError": "erro de rede",
+      "toastPhoneTaken": "Este número já está no contato {name}. Abra esse contato para editar."
     },
     "importModal": {
       "title": "Importar contatos",
-      "desc": "Envie um CSV com uma coluna <phoneCode>phone</phoneCode> obrigatória. Opcionais: <nameCode>name</nameCode>, <emailCode>email</emailCode>, <companyCode>company</companyCode>, <tagsCode>tags</tagsCode> (separadas por vírgula; coloque células com várias tags entre aspas).",
+      "desc": "Envie um CSV com uma coluna de telefone (<phoneCode>telefone</phoneCode>). Opcionais: <nameCode>nome</nameCode>, <emailCode>email</emailCode>, <companyCode>empresa</companyCode>, <tagsCode>tags</tagsCode>. Números do Brasil podem vir sem o +55.",
       "uploadDropzone": "Clique para escolher um arquivo CSV",
       "uploadHint": ".csv até o limite do seu navegador",
       "rowsReady": "{count, plural, =1 {# linha pronta} other {# linhas prontas}}",
@@ -733,13 +737,13 @@
       "resultImported": "{count} importados",
       "resultTags": "{count, plural, =1 {# tag atribuída} other {# tags atribuídas}}",
       "resultTags_plural": "{count} tags atribuídas",
-      "resultSkipped": "{count} ignorados",
+      "resultSkipped": "{count} sem mudança",
       "resultInvalidPhone": "{count, plural, =1 {# telefone inválido} other {# telefones inválidos}}",
       "resultInvalidPhone_plural": "{count} telefones inválidos",
       "resultFailed": "{count} com falha",
       "failedRowsHeading": "Linhas com falha",
       "unknownReason": "Erro desconhecido",
-      "invalidPhoneHint": "Os números de telefone devem começar com + e o código do país (ex.: +5511999990000). Sem o código, as mensagens podem ser enviadas para o país errado.",
+      "invalidPhoneHint": "Use DDD e número (ex.: 11 99999-0000). Para outros países, comece com + e o código do país.",
       "willBeCreated": "{name} (será criada na importação)",
       "columns": {
         "phone": "Telefone",
@@ -752,7 +756,7 @@
       "close": "Fechar",
       "importBtn": "Importar {count, plural, =1 {# contato} other {# contatos}}",
       "importBtn_plural": "Importar {count} contatos",
-      "toastNoValidRows": "Nenhuma linha válida encontrada. Verifique se o CSV tem um cabeçalho de coluna \"phone\".",
+      "toastNoValidRows": "Nenhuma linha válida encontrada. O CSV precisa de uma coluna \"telefone\".",
       "toastTagsWarning": "Contatos importados, mas algumas atribuições de tag falharam.",
       "toastImported": "{count, plural, =1 {# contato importado} other {# contatos importados}}",
       "toastImported_plural": "{count} contatos importados",
@@ -768,7 +772,11 @@
       "toastError": "Falha na importação",
       "notAuthenticated": "Não autenticado",
       "notLinkedToAccount": "Seu perfil não está vinculado a uma conta.",
-      "toastTagsSkippedMore": " (+{count} outros)"
+      "toastTagsSkippedMore": " (+{count} outros)",
+      "updateExisting": "Atualizar contatos que já existem",
+      "updateExistingHint": "Encontra pelo número, com ou sem o 9. Célula vazia não apaga nada; tags são somadas.",
+      "resultUpdated": "{count} atualizados",
+      "toastUpdated": "{count, plural, =1 {# contato atualizado} other {# contatos atualizados}}"
     },
     "customFields": {
       "title": "Campos personalizados",
@@ -1104,6 +1112,7 @@
         "noCustomFields": "Nenhum campo personalizado",
         "unmappedWarning": "Associe todas as variáveis antes de continuar — ainda faltam <mono>{keys}</mono>. Caso contrário, essas variáveis serão enviadas à Meta como strings vazias.",
         "fieldMap": {
+          "first_name": "Primeiro nome",
           "name": "Nome",
           "phone": "Telefone",
           "email": "E-mail",
@@ -1133,7 +1142,6 @@
         "progressDesc": "Processando {current} de {total} destinatários...",
         "toastFailedPreview": "Falha ao carregar os dados da pré-visualização",
         "estimatedReach": "Alcance estimado",
-        "evolutionQueueNotice": "Este número está conectado por QR Code. Para evitar bloqueio, as mensagens saem uma por vez, com pausa aleatória entre elas e limite diário. Tempo estimado: cerca de {minutes} min. Você pode fechar esta página.",
         "language": "Idioma",
         "confirmTitle": "Confirmar disparo",
         "confirmDesc": "Você está prestes a enviar este disparo para <b>{count, number}</b> {count, plural, =1 {contato} other {contatos}} usando o modelo <b>{template}</b>. Esta ação não pode ser desfeita."

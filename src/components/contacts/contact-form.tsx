@@ -13,6 +13,7 @@ import {
   type ExistingContact,
 } from '@/lib/contacts/dedupe';
 import { parseInternationalPhone } from '@/lib/whatsapp/phone-utils';
+import { withCountryCode } from '@/aglabs/contacts/typed-phone'; // AG LABS
 import {
   Dialog,
   DialogContent,
@@ -86,17 +87,18 @@ export function ContactForm({
   // Look up an existing contact with this number (new contacts only).
   // Runs on blur so we don't query on every keystroke.
   async function checkDuplicate() {
-    if (isEdit || !accountId) return;
-    const value = phone.trim();
+    if (!accountId) return;
+    const value = withCountryCode(phone);
     if (!value) {
       setDupMatch(null);
       return;
     }
     setCheckingDup(true);
     try {
+      // AG LABS: also when editing — the number may belong to someone else
       const existing = await findExistingContact(supabase, accountId, value);
       setDupMatch(
-        existing
+        existing && existing.id !== contact?.id
           ? { contact: existing, exact: isExactMatch(existing, value) }
           : null,
       );
@@ -138,7 +140,8 @@ export function ContactForm({
     // webhook store Meta's digits-only form, and editing their name must
     // not be blocked by a phone the user never touched.
     const phoneChanged = !isEdit || phone.trim() !== (contact?.phone ?? '');
-    if (phoneChanged && !parseInternationalPhone(phone)) {
+    const typedPhone = phoneChanged ? withCountryCode(phone) : phone.trim(); // AG LABS
+    if (phoneChanged && !parseInternationalPhone(typedPhone)) {
       toast.error(t('phoneNeedsCountryCode'));
       return;
     }
@@ -167,7 +170,7 @@ export function ContactForm({
           .from('contacts')
           .update({
             name: name.trim() || null,
-            phone: phone.trim(),
+            phone: typedPhone,
             email: email.trim() || null,
             company: company.trim() || null,
             updated_at: new Date().toISOString(),
@@ -181,7 +184,7 @@ export function ContactForm({
             user_id: user.id,
             account_id: accountId,
             name: name.trim() || null,
-            phone: phone.trim(),
+            phone: typedPhone,
             email: email.trim() || null,
             company: company.trim() || null,
           })
@@ -216,13 +219,13 @@ export function ContactForm({
       // and, for new contacts, point the user at the existing record.
       if (isUniqueViolation(err)) {
         toast.error(t('toastConflict'));
-        if (!isEdit && accountId) {
+        if (accountId) {
           const existing = await findExistingContact(
             supabase,
             accountId,
-            phone.trim(),
+            typedPhone,
           );
-          if (existing) setDupMatch({ contact: existing, exact: true });
+          if (existing && existing.id !== contact?.id) setDupMatch({ contact: existing, exact: true });
         }
         return;
       }
