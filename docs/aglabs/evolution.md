@@ -85,7 +85,7 @@ Para trocar de número, clique em **Desconectar** e conecte de novo. Para usar a
 - **Mensagens enviadas pelo celular** aparecem na conversa como mensagem do atendente, sem duplicar o que o CRM enviou. Elas não disparam IA, fluxos nem automações, e pausam o fluxo em andamento com aquele contato.
 - **Modelos:** ficam prontos assim que são salvos. Ao enviar, o app preenche as variáveis e manda como mensagem comum (mídia do cabeçalho vai como anexo com legenda; botões viram menu numerado).
 - **Fluxos com botões ou listas:** saem como menu numerado. O cliente responde com o número ou com o nome da opção, e o fluxo segue como se tivesse tocado no botão.
-- **Disparos:** vão para uma fila no servidor. Sai uma mensagem por vez, com pausa aleatória e limite diário. Pode fechar a página. Ajuste em **Configurações → WhatsApp → Ritmo dos disparos** (padrão: 8 a 20 s, 200 por dia).
+- **Disparos:** vão para uma fila no servidor. Sai uma mensagem por vez, com pausa aleatória e limite diário. Pode fechar a página. Só sai no horário de envio (Brasília) e pode ser agendado. Com o WhatsApp desconectado, a fila espera sem marcar falha. Ajuste em **Configurações → WhatsApp → Ritmo de envio** (padrão: 8 a 20 s, 200 por dia, das 8h às 20h).
 - **Agente de IA e automações:** funcionam igual à Meta.
 - **Não existem** na Evolution e somem da tela: aprovação de modelos, sincronização com a Meta, qualidade e limite do número, aviso de janela de 24h.
 
@@ -104,7 +104,7 @@ Para trocar de número, clique em **Desconectar** e conecte de novo. Para usar a
 | "Não foi possível falar com o servidor do WhatsApp" | `EVOLUTION_API_URL` errado ou sem DNS | Teste `curl $EVOLUTION_API_URL` de dentro do container do app |
 | Opção QR Code não aparece | Variáveis da Evolution ausentes ou usuário não é admin | Confira as variáveis e o papel do usuário |
 | Envia mas não recebe | A Evolution não alcança o app | Defina `EVOLUTION_WEBHOOK_BASE_URL` com um endereço que a Evolution alcance e reconecte |
-| Disparo parado em "enviando" | Agendador não está rodando ou limite diário atingido | Confira o agendador (passo 3); no limite, ele volta a tentar a cada 30 min |
+| Disparo parado em "enviando" | Fora do horário de envio, limite diário atingido ou agendador parado | Confira o agendador (passo 3); no limite, ele volta a tentar a cada 30 min |
 | Automação não continua depois da espera | Agendador não está rodando | Passo 3 |
 | Status "Conexão perdida" | Celular desconectou o aparelho | Conecte de novo pelo QR Code |
 

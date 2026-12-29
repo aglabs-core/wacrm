@@ -333,7 +333,7 @@ const DONE_TOAST: Record<AssistantAction["kind"], string | null> = {
   template: "Modelo salvo em Configurações.",
   tag_create: "Tags disponíveis para a equipe.",
   custom_field: "Campo criado na ficha dos contatos.",
-  campaign: "Campanha criada. O envio começou.",
+  campaign: "Campanha criada. Acompanhe em Campanhas.",
   send_to: null,
   automation: "Automação criada desligada. Revise e ative no editor.",
   open: null,

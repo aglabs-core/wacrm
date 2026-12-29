@@ -8,6 +8,8 @@ import { Loader2, PauseCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { createClient } from '@/lib/supabase/client';
+import { nextAllowedAt, whenText } from '@/lib/whatsapp/evolution/pacing';
+import { useBroadcastPacing } from './send-timing';
 
 const REFRESH_MS = 10_000;
 /** The queue waits this long or more only when the daily limit is reached. */
@@ -19,7 +21,7 @@ export function BroadcastQueueStatus({
   canPause,
   onChange,
 }: {
-  broadcast: { id: string; aglabs_next_send_at?: string | null };
+  broadcast: { id: string; status: string; aglabs_next_send_at?: string | null };
   pending: number;
   canPause: boolean;
   onChange: () => void;
@@ -39,31 +41,43 @@ export function BroadcastQueueStatus({
   }, []);
 
   const next = broadcast.aglabs_next_send_at ? Date.parse(broadcast.aglabs_next_send_at) : 0;
-  const limited = next - now > LIMIT_WAIT_MS;
+  const pacing = useBroadcastPacing(true);
+  const scheduled = broadcast.status === 'scheduled';
+  const waiting = next - now > LIMIT_WAIT_MS;
+  const closed = waiting && nextAllowedAt(now, pacing) !== now;
+  const state = scheduled
+    ? { title: `Agendada para ${whenText(next)}`, text: 'O envio começa sozinho. Pode fechar esta tela.' }
+    : closed
+      ? { title: 'Fora do horário de envio', text: `Continua sozinho em ${whenText(next)}.` }
+      : waiting
+        ? { title: 'Limite diário atingido', text: 'O envio continua sozinho quando o limite do dia liberar.' }
+        : { title: 'Enviando aos poucos', text: 'Há uma pausa entre as mensagens para proteger o número. Pode fechar esta tela.' };
 
   const pause = async () => {
     setPausing(true);
-    const { error } = await createClient().from('broadcasts').update({ aglabs_queued: false }).eq('id', broadcast.id);
+    const { error } = await createClient().from('broadcasts').update({ aglabs_queued: false, ...(scheduled && { status: 'sending' }) }).eq('id', broadcast.id);
     setPausing(false);
     if (error) return void toast.error('Não consegui pausar. Tente de novo.');
-    toast.success('Envio pausado. Use Retomar para continuar.');
+    toast.success(scheduled ? 'Agendamento cancelado. Nada foi enviado.' : 'Envio pausado. Use Retomar para continuar.');
     onChange();
   };
 
   return (
     <div className="border-border bg-card flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
       <div className="text-sm">
-        <p className="text-foreground font-medium">{limited ? 'Limite diário atingido' : 'Enviando aos poucos'}</p>
+        <p className="text-foreground font-medium">{state.title}</p>
         <p className="text-muted-foreground mt-0.5">
-          {pending === 1 ? 'Falta 1 pessoa. ' : `Faltam ${pending} pessoas. `}
-          {limited
-            ? 'O envio continua sozinho quando o limite do dia liberar.'
-            : 'Há uma pausa entre as mensagens para proteger o número. Pode fechar esta tela.'}
+          {scheduled
+            ? `Vai para ${pending} ${pending === 1 ? 'pessoa' : 'pessoas'}. `
+            : pending === 1
+              ? 'Falta 1 pessoa. '
+              : `Faltam ${pending} pessoas. `}
+          {state.text}
         </p>
       </div>
       {canPause && (
         <Button variant="outline" size="sm" onClick={() => void pause()} disabled={pausing}>
-          {pausing ? <Loader2 className="size-3.5 animate-spin" /> : <PauseCircle className="size-3.5" />} Pausar envio
+          {pausing ? <Loader2 className="size-3.5 animate-spin" /> : <PauseCircle className="size-3.5" />} {scheduled ? 'Cancelar agendamento' : 'Pausar envio'}
         </Button>
       )}
     </div>

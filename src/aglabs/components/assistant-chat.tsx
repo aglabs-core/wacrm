@@ -185,8 +185,8 @@ export function AssistantChat({
           {ready && messages.length === 0 && variant === "panel" && (
             <div className="flex flex-col gap-3 py-4 text-sm text-muted-foreground">
               <p>
-                Oi! Posso tirar dúvidas do CRM, olhar seus números e preparar respostas, menus e automações. Mensagens e
-                automações só valem depois do seu clique.
+                Oi! Me diga o que precisa: eu crio campanhas, modelos, tags e automações, e olho seus números. Mensagens
+                só saem depois que você confirma.
               </p>
               {chips}
             </div>
@@ -507,7 +507,7 @@ const CARD_TEXT: Record<CardKind, { kind: string; label: string; note: string; d
   quick_reply: { kind: "Resposta rápida", label: "Salvar", note: "Para toda a equipe", doneLabel: "Salva", review: "Ver respostas" },
   automation: { kind: "Automação", label: "Criar desligada", note: "Só roda depois que você ativar", doneLabel: "Criada desligada", review: "Revisar" },
   template: { kind: "Modelo", label: "Salvar modelo", note: "Fica em Configurações → Modelos", doneLabel: "Salvo", review: "Ver modelos" },
-  campaign: { kind: "Campanha", label: "Disparar", note: "Envio sem desfazer", doneLabel: "Envio iniciado", review: "Acompanhar" },
+  campaign: { kind: "Campanha", label: "Disparar", note: "Envio sem desfazer", doneLabel: "Campanha criada", review: "Acompanhar" },
   tag_create: { kind: "Tags", label: "Criar", note: "Reusa os nomes existentes", doneLabel: "Criadas", review: "Ver tags" },
   custom_field: { kind: "Campo personalizado", label: "Criar", note: "Na ficha dos contatos", doneLabel: "Criado", review: "Ver campos" },
   send_to: { kind: "WhatsApp", label: "Enviar mensagem", note: "Envio sem desfazer", doneLabel: "Enviada", review: "Ver conversa" },
@@ -669,7 +669,7 @@ function ActionCard({
             ) : (
               <Check className="size-3.5" />
             )}
-            {action.kind === "campaign" && action.count ? `Disparar para ${action.count} ${action.count === 1 ? "pessoa" : "pessoas"}` : text.label}
+            {action.kind === "campaign" && action.count ? `${action.sendAt ? "Agendar" : "Disparar"} para ${action.count} ${action.count === 1 ? "pessoa" : "pessoas"}` : text.label}
           </Button>
           <Button
             size="sm"
@@ -823,7 +823,8 @@ function CardBody({ action }: { action: Exclude<AssistantAction, { kind: "open" 
             rows={[
               ["Para", action.audienceLabel ?? ""],
               ["Pessoas", action.count ? String(action.count) : ""],
-              ["Envio", action.eta ?? ""],
+              ["Começa", action.when ?? ""],
+              ["Duração", action.eta ?? ""],
               ["Modelo", action.templateName || "novo, salvo em Configurações"],
             ]}
           />
