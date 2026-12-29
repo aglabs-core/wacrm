@@ -104,7 +104,7 @@ export function SendTiming({
           `${!later && opensAt > now ? `Agora está fora do horário de envio: começa em ${whenText(opensAt)}. ` : ''}As mensagens saem uma por vez, das ${pacing.startHour}h às ${pacing.endHour}h, para proteger o número. Tempo estimado: ${etaText(count, pacing)}.`}
       </p>
       <p className="text-muted-foreground text-xs">
-        Quem já conversa com você recebe primeiro. Para quem nunca escreveu, saem no máximo {FIRST_CONTACT_DAILY_LIMIT} por dia, então pode levar mais tempo. Toda mensagem diz como parar de receber.
+        Quem já conversa com você recebe primeiro. Para quem nunca escreveu, saem no máximo {FIRST_CONTACT_DAILY_LIMIT} por dia, então pode levar mais tempo.
       </p>
       <p className="text-xs text-amber-700 dark:text-amber-400">
         O WhatsApp não permite envio em massa pelo QR Code e pode restringir o número mesmo devagar. Para listas grandes, use a API oficial.
