@@ -1,7 +1,6 @@
-// AG LABS: common tasks offered on Início and in the assistant panel.
-// Each links to the screen that does it today; #38 turns them into
-// assistant requests.
-import { MessageSquareText, Radio, Workflow, type LucideIcon } from "lucide-react";
+// AG LABS: shortcuts in the assistant panel, only for what the person does
+// on a screen. What Tom does himself is a request to him: tom-ideas.ts.
+import { MessageSquareText, type LucideIcon } from "lucide-react";
 
 export interface Task {
   title: string;
@@ -17,19 +16,5 @@ export const TASKS: Task[] = [
     description: "Veja quem está esperando resposta",
     href: "/inbox?filter=waiting",
     icon: MessageSquareText,
-  },
-  {
-    title: "Criar mensagem de boas-vindas",
-    description: "Um fluxo que recebe quem chega",
-    href: "/flows",
-    icon: Workflow,
-    permission: "send-messages",
-  },
-  {
-    title: "Fazer uma campanha",
-    description: "Envie uma mensagem para uma lista",
-    href: "/broadcasts/new",
-    icon: Radio,
-    permission: "send-messages",
   },
 ];

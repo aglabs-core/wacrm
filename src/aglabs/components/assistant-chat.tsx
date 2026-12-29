@@ -14,7 +14,10 @@ import {
   Check,
   ChevronDown,
   Copy,
-  ExternalLink,
+  ImagePlus,
+  Megaphone,
+  Tags,
+  TextCursorInput,
   FileText,
   GitBranch,
   Loader2,
@@ -39,6 +42,8 @@ import { AUTONOMOUS_KINDS, type AssistantAction, type AutomationStep, type Autom
 import { AssistantAvatar, AVATAR_HERO_SIZE } from "./assistant-avatar";
 import { SalesBriefing } from "./sales-briefing";
 import { useTomIdeas } from "./use-tom-ideas";
+import { DropHint, droppedKind, useMediaDrop } from "@/aglabs/inbox/media-drop";
+import { MEDIA_MAX_BYTES_BY_KIND, uploadAccountMedia } from "@/lib/storage/upload-media";
 
 /** How many of Tom's ideas show as chips. */
 const SUGGESTION_COUNT = 3;
@@ -99,12 +104,33 @@ export function AssistantChat({
     el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
   }, [text]);
 
+  // An image for a campaign, a template or a message to someone.
+  const [image, setImage] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const attach = async (file: File) => {
+    if (droppedKind(file) !== "image") return void toast.error("Aqui eu recebo imagem JPG, PNG ou WebP.");
+    if (file.size > MEDIA_MAX_BYTES_BY_KIND.image) return void toast.error("A imagem pode ter até 5 MB.");
+    setUploading(true);
+    try {
+      setImage((await uploadAccountMedia("chat-media", file)).mediaUrl);
+      inputRef.current?.focus();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Não consegui anexar a imagem.");
+    } finally {
+      setUploading(false);
+    }
+  };
+  const dropping = useMediaDrop(boxRef, (file) => void attach(file), { disabled: uploading });
+
   const submit = () => {
     const value = text.trim();
-    if (!value || busy) return;
+    if ((!value && !image) || busy || uploading) return;
     setText("");
+    setImage(null);
     stickRef.current = true;
-    void send(value);
+    void send(value, image ? { image } : undefined);
   };
 
   const ask = (prompt: string) => {
@@ -149,7 +175,7 @@ export function AssistantChat({
               <div className="space-y-0.5">
                 <p className="text-lg font-semibold text-foreground">Oi, eu sou {profile.name}.</p>
                 <p className="text-sm text-muted-foreground">
-                  Tiro dúvidas, salvo contatos, abro negócios e preparo respostas e automações.
+                  Salvo contatos, crio modelos, tags e automações, e disparo campanhas quando você confirma.
                 </p>
               </div>
               {chips}
@@ -159,8 +185,8 @@ export function AssistantChat({
           {ready && messages.length === 0 && variant === "panel" && (
             <div className="flex flex-col gap-3 py-4 text-sm text-muted-foreground">
               <p>
-                Oi! Posso tirar dúvidas do CRM, olhar seus números e preparar respostas, menus e automações. Mensagens e
-                automações só valem depois do seu clique.
+                Oi! Me diga o que precisa: eu crio campanhas, modelos, tags e automações, e olho seus números. Mensagens
+                só saem depois que você confirma.
               </p>
               {chips}
             </div>
@@ -198,7 +224,22 @@ export function AssistantChat({
         )}
       </div>
 
-      <div className="mt-2 rounded-2xl border border-border bg-background p-2 shadow-xs transition-shadow focus-within:ring-2 focus-within:ring-ring/30">
+      <div ref={boxRef} className="relative mt-2 rounded-2xl border border-border bg-background p-2 shadow-xs transition-shadow focus-within:ring-2 focus-within:ring-ring/30">
+        {dropping && <DropHint text="Solte a imagem aqui" />}
+        {image && (
+          <div className="relative mb-1 w-fit">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={image} alt="Imagem anexada" className="h-16 rounded-lg border border-border object-cover" />
+            <button
+              type="button"
+              onClick={() => setImage(null)}
+              aria-label="Remover imagem"
+              className="absolute -top-1.5 -right-1.5 rounded-full border border-border bg-background p-0.5 text-muted-foreground hover:text-foreground"
+            >
+              <X className="size-3" />
+            </button>
+          </div>
+        )}
         <textarea
           ref={inputRef}
           value={text}
@@ -224,12 +265,33 @@ export function AssistantChat({
           >
             <Plus className="size-3.5" /> Nova conversa
           </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) void attach(file);
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            disabled={uploading}
+            title="Anexar imagem"
+            aria-label="Anexar imagem"
+            className="mr-1 ml-auto rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+          >
+            {uploading ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}
+          </button>
           {busy ? (
             <Button size="icon" variant="secondary" className="size-8 rounded-full" onClick={stop} aria-label="Parar">
               <Square className="size-3 fill-current" />
             </Button>
           ) : (
-            <Button size="icon" className="size-8 rounded-full" onClick={submit} disabled={!text.trim()} aria-label="Enviar">
+            <Button size="icon" className="size-8 rounded-full" onClick={submit} disabled={(!text.trim() && !image) || uploading} aria-label="Enviar">
               <ArrowUp className="size-4" />
             </Button>
           )}
@@ -278,9 +340,13 @@ function Message({
   if (message.role === "user") {
     return (
       <div className="flex justify-end">
-        <p className="max-w-[85%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2 text-sm whitespace-pre-wrap text-primary-foreground">
+        <div className="max-w-[85%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2 text-sm whitespace-pre-wrap text-primary-foreground">
+          {message.image && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={message.image} alt="Imagem anexada" className="mb-2 max-h-48 max-w-full rounded-lg object-contain" />
+          )}
           {message.content}
-        </p>
+        </div>
       </div>
     );
   }
@@ -440,7 +506,11 @@ type CardKind = Exclude<AssistantAction["kind"], "open">;
 const CARD_TEXT: Record<CardKind, { kind: string; label: string; note: string; doneLabel: string; review: string }> = {
   quick_reply: { kind: "Resposta rápida", label: "Salvar", note: "Para toda a equipe", doneLabel: "Salva", review: "Ver respostas" },
   automation: { kind: "Automação", label: "Criar desligada", note: "Só roda depois que você ativar", doneLabel: "Criada desligada", review: "Revisar" },
-  template: { kind: "Modelo", label: "Copiar e abrir Modelos", note: "Cole em Novo modelo e confira", doneLabel: "Copiado", review: "Abrir" },
+  template: { kind: "Modelo", label: "Salvar modelo", note: "Fica em Configurações → Modelos", doneLabel: "Salvo", review: "Ver modelos" },
+  campaign: { kind: "Campanha", label: "Disparar", note: "Envio sem desfazer", doneLabel: "Campanha criada", review: "Acompanhar" },
+  tag_create: { kind: "Tags", label: "Criar", note: "Reusa os nomes existentes", doneLabel: "Criadas", review: "Ver tags" },
+  custom_field: { kind: "Campo personalizado", label: "Criar", note: "Na ficha dos contatos", doneLabel: "Criado", review: "Ver campos" },
+  send_to: { kind: "WhatsApp", label: "Enviar mensagem", note: "Envio sem desfazer", doneLabel: "Enviada", review: "Ver conversa" },
   message_draft: { kind: "Mensagem", label: "Copiar e abrir conversa", note: "Eu não envio: você revisa e envia", doneLabel: "Copiada", review: "Abrir conversa" },
   note: { kind: "Nota", label: "Salvar na ficha", note: "Visível para a equipe", doneLabel: "Salva", review: "Ver" },
   flow: { kind: "Fluxo", label: "Salvar rascunho", note: "Fica desligado até você ativar", doneLabel: "Rascunho salvo", review: "Revisar" },
@@ -464,7 +534,11 @@ const CARD_ICON: Record<CardKind, typeof Workflow> = {
   contact: UserPlus,
   contact_edit: UserPen,
   deal: BadgeDollarSign,
-  tag: FileText,
+  tag: Tags,
+  tag_create: Tags,
+  custom_field: TextCursorInput,
+  campaign: Megaphone,
+  send_to: MessageCircle,
   send: MessageCircle,
   deal_close: BadgeDollarSign,
 };
@@ -477,8 +551,11 @@ function cardTitle(action: Exclude<AssistantAction, { kind: "open" }>): string {
       return action.name;
     case "message_draft":
     case "send":
+    case "send_to":
     case "note":
       return action.contactName;
+    case "tag_create":
+      return action.names.join(", ");
     case "stage":
     case "contact":
       return action.kind === "stage" ? action.dealTitle : action.name;
@@ -489,6 +566,8 @@ function cardTitle(action: Exclude<AssistantAction, { kind: "open" }>): string {
     case "deal_close":
       return action.dealTitle;
     case "tag":
+    case "campaign":
+    case "custom_field":
     case "flow":
     case "automation":
       return action.name;
@@ -525,9 +604,6 @@ function ActionCard({
     );
   }
 
-  // Templates are saved only in the existing editor, which says when the
-  // template goes to Meta for approval. The chat never does that.
-  const viaEditor = action.kind === "template";
   const text = CARD_TEXT[action.kind];
   const Icon = CARD_ICON[action.kind];
   const undoable = AUTONOMOUS_KINDS.has(action.kind) || action.kind === "deal_close";
@@ -538,25 +614,12 @@ function ActionCard({
     action.kind === "template" ? `${text.kind} · ${action.category === "Marketing" ? "Marketing" : "Utilidade"}` : text.kind;
 
   const run = async () => {
-    if (viaEditor) return openEditor();
     const ok = await confirm(messageId, index);
     // A message draft is copied, then its conversation opens for review.
     if (ok && action.kind === "message_draft") {
       onNavigate?.();
       router.push(`/inbox?c=${action.conversationId}`);
     }
-  };
-
-  const openEditor = async () => {
-    if (action.kind !== "template") return;
-    try {
-      await navigator.clipboard.writeText(action.body);
-      toast.success("Texto copiado. Clique em Novo modelo e cole.");
-    } catch {
-      toast("Abra o editor e use o texto da proposta.");
-    }
-    onNavigate?.();
-    router.push("/settings?tab=templates");
   };
 
   const footer = (
@@ -603,12 +666,10 @@ function ActionCard({
           <Button size="sm" className="h-7 px-2.5 text-xs" onClick={() => void run()} disabled={status === "running"}>
             {status === "running" ? (
               <Loader2 className="size-3.5 animate-spin" />
-            ) : viaEditor ? (
-              <ExternalLink className="size-3.5" />
             ) : (
               <Check className="size-3.5" />
             )}
-            {text.label}
+            {action.kind === "campaign" && action.count ? `${action.sendAt ? "Agendar" : "Disparar"} para ${action.count} ${action.count === 1 ? "pessoa" : "pessoas"}` : text.label}
           </Button>
           <Button
             size="sm"
@@ -717,6 +778,28 @@ function ContactFields({ rows }: { rows: [string, string][] }) {
   );
 }
 
+const FIELD_LABEL: Record<string, string> = {
+  first_name: "primeiro nome",
+  name: "nome",
+  phone: "telefone",
+  email: "e-mail",
+  company: "empresa",
+};
+
+/** The body with each variable shown as what fills it: "Oi, [primeiro nome]!". */
+export function campaignPreview(body: string, variables: string[]): string {
+  const keys = [...new Set(Array.from(body.matchAll(/\{\{\s*(\w+)\s*\}\}/g), (m) => m[1]))];
+  return body.replace(/\{\{\s*(\w+)\s*\}\}/g, (all, key: string) => {
+    const v = variables[keys.indexOf(key)];
+    return v ? (FIELD_LABEL[v] ? `[${FIELD_LABEL[v]}]` : v) : all;
+  });
+}
+
+function CardImage({ src }: { src: string }) {
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={src} alt="Imagem da mensagem" className="mb-1.5 max-h-48 max-w-full rounded-lg object-contain" />;
+}
+
 /** What the customer would see, as a chat bubble. */
 function Bubble({ children }: { children: ReactNode }) {
   return <div className="w-fit max-w-full rounded-xl rounded-tl-sm bg-muted px-3 py-2 text-[13px] text-foreground">{children}</div>;
@@ -727,7 +810,30 @@ function CardBody({ action }: { action: Exclude<AssistantAction, { kind: "open" 
     case "tag":
       return <p className="text-xs text-muted-foreground">Se a tag já existe, ela será reaproveitada.</p>;
     case "send":
-      return <div className="space-y-2"><p className="text-xs text-muted-foreground">Para {action.contactName} · {formatPhone(action.phone)}</p><Clamp text={action.text} /></div>;
+      return <div className="space-y-2"><p className="text-xs text-muted-foreground">Para {action.contactName} · {formatPhone(action.phone)}</p>{action.imageUrl && <CardImage src={action.imageUrl} />}{action.text && <Clamp text={action.text} />}</div>;
+    case "send_to":
+      return <Clamp text={action.text} />;
+    case "tag_create":
+    case "custom_field":
+      return null;
+    case "campaign":
+      return (
+        <div className="space-y-2">
+          <ContactFields
+            rows={[
+              ["Para", action.audienceLabel ?? ""],
+              ["Pessoas", action.count ? String(action.count) : ""],
+              ["Começa", action.when ?? ""],
+              ["Duração", action.eta ?? ""],
+              ["Modelo", action.templateName || "novo, salvo em Configurações"],
+            ]}
+          />
+          <Bubble>
+            {action.imageUrl && <CardImage src={action.imageUrl} />}
+            <Clamp text={campaignPreview(action.body, action.variables)} />
+          </Bubble>
+        </div>
+      );
     case "deal_close":
       return <p className="text-sm">Marcar como <strong>{action.status === "won" ? "ganho" : "perdido"}</strong>.</p>;
     case "quick_reply":
@@ -741,6 +847,7 @@ function CardBody({ action }: { action: Exclude<AssistantAction, { kind: "open" 
       return (
         <div className="space-y-1">
           <Bubble>
+            {action.imageUrl && <CardImage src={action.imageUrl} />}
             <Clamp text={action.body} />
           </Bubble>
           {action.samples.length > 0 && <p className="text-xs text-muted-foreground">Exemplo: {action.samples.join(", ")}</p>}

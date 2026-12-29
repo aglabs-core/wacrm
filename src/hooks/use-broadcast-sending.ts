@@ -12,6 +12,8 @@ import {
   type AudienceConfig,
 } from '@/lib/broadcast-audience';
 import { normalizeKey } from '@/lib/contacts/dedupe';
+import { brazilMobileVariant } from '@/lib/whatsapp/br-mobile'; // AG LABS
+import { withCountryCode } from '@/aglabs/contacts/typed-phone'; // AG LABS
 import { contactVariableValue } from '@/lib/broadcast-variables';
 import {
   acquireWizardDeliveryLease,
@@ -53,6 +55,8 @@ interface BroadcastPayload {
    * falls back to the template's stored URL only when this is empty.
    */
   headerMediaUrl?: string;
+  /** AG LABS: when a QR Code campaign starts; empty = now. */
+  scheduledAt?: number;
 }
 
 export type BroadcastSendInterruption = 'lease_lost' | 'lease_error';
@@ -224,8 +228,12 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
     // a 23505, failing the whole broadcast.
     const uniqueByKey = new Map<string, { phone: string; name?: string }>();
     for (const row of csvRows) {
-      const key = normalizeKey(row.phone);
-      if (key && !uniqueByKey.has(key)) uniqueByKey.set(key, row);
+      // AG LABS: numbers without +55, and one row per mobile (with/without the 9)
+      const phone = withCountryCode(row.phone);
+      const key = normalizeKey(phone);
+      if (key && !uniqueByKey.has(key) && !uniqueByKey.has(brazilMobileVariant(key) ?? '')) {
+        uniqueByKey.set(key, { ...row, phone });
+      }
     }
     const keys = [...uniqueByKey.keys()];
 
@@ -236,7 +244,7 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
     let existing: Contact[];
     try {
       existing = await fetchAllInChunks<Contact, string>(
-        keys,
+        keys.flatMap((k) => [k, brazilMobileVariant(k)].filter((v): v is string => !!v)), // AG LABS
         (slice, from, to) =>
           supabase
             .from('contacts')
@@ -255,6 +263,8 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
     for (const c of existing) {
       const key = normalizeKey(c.phone ?? '');
       if (key) byKey.set(key, c);
+      const variant = brazilMobileVariant(key); // AG LABS
+      if (variant && !byKey.has(variant)) byKey.set(variant, c);
     }
 
     // Insert only missing contacts, in one batch per 200 rows (PostgREST
@@ -426,14 +436,17 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
         .maybeSingle();
       if (waConfig && whatsappProviderOf(waConfig) === 'evolution') {
         const isMedia = ['image', 'video', 'document'].includes(payload.template.header_type ?? '');
-        await supabase
+        const startsAt = new Date(payload.scheduledAt ?? Date.now()).toISOString();
+        const { error: queueError } = await supabase
           .from('broadcasts')
           .update({
+            ...(payload.scheduledAt && { status: 'scheduled', scheduled_at: startsAt }),
             aglabs_queued: true,
-            aglabs_next_send_at: new Date().toISOString(),
+            aglabs_next_send_at: startsAt,
             aglabs_header_media_url: isMedia ? payload.headerMediaUrl?.trim() || null : null,
           })
           .eq('id', broadcast.id);
+        if (queueError) throw new Error('A campanha foi criada, mas o envio não começou. Abra a campanha em Campanhas e use Retomar.');
         setProgress(100);
         return { broadcastId: broadcast.id, interruption: null };
       }

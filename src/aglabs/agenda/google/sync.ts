@@ -336,6 +336,9 @@ export async function syncConnection(
     const api = calendarApi(await accessToken(db, c, f), f);
     const sent = await pushPending(db, c, api);
     await pullChanges(db, c, api);
+    // Appointments typed on Google get the contact with that same full name.
+    const { error: linkError } = await db.rpc('aglabs_agenda_link_contacts', { p_account_id: c.account_id });
+    if (linkError) console.error('[agenda/google] contact link failed:', linkError.message);
     return { sent };
   } catch (error) {
     if (error instanceof ConnectionChangedError) return { skipped: true };

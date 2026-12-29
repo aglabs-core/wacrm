@@ -38,7 +38,7 @@ describe('Tom operator', () => {
   it('binds the card to the user, company, action and authorization mode', async () => {
     const a = actor();
     const op = { kind: 'tag', name: 'VIP' } as const;
-    const result = await prepareOperation(a, op, []);
+    const result = (await prepareOperation(a, op, []))!;
     if (!('operator' in result) || !result.operator) throw new Error('no ticket');
     const ticket = result.operator;
     expect(verifyOperation(a, ticket.id, op, ticket, true)).toBe(true);
@@ -46,38 +46,38 @@ describe('Tom operator', () => {
     expect(verifyOperation({ ...a, userId: 'b' }, ticket.id, op, ticket, false)).toBe(false);
     expect(verifyOperation(a, ticket.id, { ...op, name: 'Outro' }, ticket, false)).toBe(false);
     expect(verifyOperation(a, ticket.id, op, { ...ticket, expiry: 0 }, false)).toBe(false);
-    expect((await prepareOperation({ ...a, role: 'agent' }, op, [])).actions).toEqual([]);
+    expect(((await prepareOperation({ ...a, role: 'agent' }, op, []))!).actions).toEqual([]);
   });
 
   it('does not choose between homonyms or auto-send AI-composed text', async () => {
     const a = actor({ auto_send: true });
     const op = { kind: 'send', who: 'Ana', text: 'Pronto' } as const;
     const duplicate = { ...contact, id: 'other', name: 'Ana Lima' };
-    expect((await prepareOperation({ ...a, supabase: mockDb({}, [contact, duplicate]) }, op, [])).actions).toEqual([]);
-    const composed = await prepareOperation(a, { ...op, compose: 'avisando que chegou' }, [], async () => 'Seu pedido chegou.');
+    expect(((await prepareOperation({ ...a, supabase: mockDb({}, [contact, duplicate]) }, op, []))!).actions).toEqual([]);
+    const composed = (await prepareOperation(a, { ...op, compose: 'avisando que chegou' }, [], async () => 'Seu pedido chegou.'))!;
     expect('operator' in composed && composed.operator?.auto).toBe(false);
     expect(composed.actions[0]).toMatchObject({ kind: 'send', text: 'Seu pedido chegou.' });
-    const manual = await prepareOperation(actor(), op, []);
+    const manual = (await prepareOperation(actor(), op, []))!;
     expect('operator' in manual && manual.operator?.auto).toBe(false);
   });
 
   it('asks for confirmation when the contact is inferred from earlier turns', async () => {
     const a = actor({ auto_send: true });
-    const explicit = await prepareOperation(a, { kind: 'send', who: 'Ana Souza', text: 'Pronto' }, []);
+    const explicit = (await prepareOperation(a, { kind: 'send', who: 'Ana Souza', text: 'Pronto' }, []))!;
     expect('operator' in explicit && explicit.operator?.auto).toBe(true);
     const turns = [
       { role: 'user' as const, content: 'Envie para Ana Souza: “Oi”' },
       { role: 'assistant' as const, content: 'Vou enviar a mensagem abaixo.' },
       { role: 'user' as const, content: 'manda pra ele: “Pronto”' },
     ];
-    const inferred = await prepareOperation(a, { kind: 'send', who: 'ele', text: 'Pronto' }, turns);
+    const inferred = (await prepareOperation(a, { kind: 'send', who: 'ele', text: 'Pronto' }, turns))!;
     expect(inferred.actions[0]).toMatchObject({ kind: 'send', contactId: contact.id });
     expect('operator' in inferred && inferred.operator?.auto).toBe(false);
   });
 
   it('blocks a stale automatic permission and never re-sends a claimed card after an uncertain result', async () => {
     const a = actor({ auto_send: true });
-    const r = await prepareOperation(a, { kind: 'send', who: 'Ana', text: 'Pronto' }, []);
+    const r = (await prepareOperation(a, { kind: 'send', who: 'Ana', text: 'Pronto' }, []))!;
     if (!('operator' in r) || !r.operator || r.actions[0]?.kind !== 'send') throw new Error('no ticket');
     const { operator } = r;
     expect((await applyOperation(actor({ auto_send: false }), operator.id, r.actions[0], operator, true)).status).toBe(422);

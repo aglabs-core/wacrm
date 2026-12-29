@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { usePresence } from "@/hooks/use-presence";
 import { useWhatsAppProvider } from "@/hooks/use-whatsapp-provider"; // AG LABS
+import { useEvolutionCopy } from "@/hooks/use-evolution-copy"; // AG LABS
 import { PresenceDot } from "@/components/presence/presence-dot";
 import { presenceLabel } from "@/lib/presence";
 import { cn } from "@/lib/utils";
@@ -194,7 +195,7 @@ export function MessageThread({
   contactPanelOpen,
   onToggleContactPanel,
 }: MessageThreadProps) {
-  const t = useTranslations("Inbox.messageThread");
+  const t = useEvolutionCopy(useTranslations("Inbox.messageThread"), "Inbox.messageThread"); // AG LABS
   const locale = useLocale();
   const tTimer = useTranslations("Inbox.sessionTimer");
   const tQuote = useTranslations("Inbox.replyQuote");

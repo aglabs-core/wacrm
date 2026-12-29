@@ -11,6 +11,7 @@
 import {
   BarChart3,
   CalendarDays,
+  Megaphone,
   MessageSquareReply,
   ShoppingBag,
   Users,
@@ -56,6 +57,13 @@ const FOLLOW_UPS: TomIdea = {
   icon: Users,
 };
 
+const CAMPAIGN: TomIdea = {
+  title: "Fazer uma campanha",
+  detail: "Eu escrevo, monto e disparo ou agendo",
+  prompt: "Quero fazer uma campanha.",
+  icon: Megaphone,
+};
+
 const QUICK_REPLIES: TomIdea = {
   title: "Criar respostas rápidas",
   detail: "Para as perguntas que mais chegam",
@@ -71,7 +79,7 @@ const FUNNEL: TomIdea = {
 };
 
 /** Every idea, for a company without a managed agent or modules. */
-export const TOM_IDEAS: TomIdea[] = [WELCOME_MENU, FOLLOW_UPS, QUICK_REPLIES, FUNNEL];
+export const TOM_IDEAS: TomIdea[] = [WELCOME_MENU, FOLLOW_UPS, CAMPAIGN, QUICK_REPLIES, FUNNEL];
 
 /** The ideas for this company, most useful first. */
 export function tomIdeasFor({
@@ -86,6 +94,7 @@ export function tomIdeasFor({
     modules.includes("orders") && ORDERS_TODAY,
     !managedAgent && WELCOME_MENU,
     FOLLOW_UPS,
+    CAMPAIGN,
     QUICK_REPLIES,
     FUNNEL,
   ].filter((idea): idea is TomIdea => !!idea);

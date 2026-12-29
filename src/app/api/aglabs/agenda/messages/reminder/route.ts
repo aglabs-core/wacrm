@@ -1,19 +1,25 @@
 // AG LABS: the booking's reminder text and conversation, for the WhatsApp
 // button in the booking panel (the team reviews and sends it in the Inbox).
+// GET prepares it without changing anything; POST, on the click, also opens
+// the conversation of a contact that has none yet.
 import { toErrorResponse } from '@/lib/auth/account';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { hidden, json, requireAgenda, uuid } from '@/aglabs/agenda/http';
 import {
   MESSAGE_INFO,
-  conversationFor,
   patientName,
   renderMessage,
 } from '@/aglabs/agenda/messages';
+import {
+  conversationFor,
+  firstMessageBlock,
+  openConversation,
+} from '@/aglabs/agenda/conversation';
 import { parsePolicy } from '@/aglabs/agenda/policy';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(req: Request) {
+async function prepare(req: Request, open: boolean) {
   try {
     const ctx = await requireAgenda('agent');
     if (!ctx) return hidden();
@@ -56,14 +62,15 @@ export async function GET(req: Request) {
           .eq('id', booking.professional_id as string)
           .maybeSingle(),
       ]);
-    if (!conversation)
-      return json(
-        {
-          error:
-            'Este contato ainda não tem conversa no WhatsApp. Comece uma pela Caixa de entrada.',
-        },
-        409
-      );
+    let conversationId = conversation?.id ?? null;
+    if (!conversationId) {
+      const block = await firstMessageBlock(db, ctx.accountId, contactId);
+      if (block) return json({ error: block }, 409);
+      if (open)
+        conversationId = (
+          await openConversation(db, ctx.accountId, contactId, ctx.userId)
+        ).id;
+    }
     const text = renderMessage(
       (custom?.body as string | null) || MESSAGE_INFO.reminder.body,
       {
@@ -77,8 +84,11 @@ export async function GET(req: Request) {
           parsePolicy(pro?.scheduling_policy)?.timeZone ?? 'America/Sao_Paulo',
       }
     );
-    return json({ conversationId: conversation.id, text });
+    return json({ conversationId, text });
   } catch (error) {
     return toErrorResponse(error);
   }
 }
+
+export const GET = (req: Request) => prepare(req, false);
+export const POST = (req: Request) => prepare(req, true);

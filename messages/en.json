@@ -440,7 +440,10 @@
         "document": "document",
         "audio": "audio"
       },
-      "uploadFailed": "Upload failed."
+      "uploadFailed": "Upload failed.",
+      "dropHere": "Drop here to attach",
+      "dropUnsupported": "This file type is not supported. Use an image (JPG, PNG), MP4 video, PDF or Office document.",
+      "dropOneAtATime": "One file at a time: the first one was attached."
     },
     "bubble": {
       "photo": "Photo",
@@ -715,7 +718,8 @@
       "toastCustomFieldsFailed": "Failed to save custom fields",
       "toastTemplateSent": "Template \"{name}\" sent",
       "toastTemplateFailed": "Failed to send template: {reason}",
-      "networkError": "network error"
+      "networkError": "network error",
+      "toastPhoneTaken": "This number already belongs to {name}. Open that contact to edit it."
     },
     "importModal": {
       "title": "Import Contacts",
@@ -768,7 +772,11 @@
       "toastError": "Import failed",
       "notAuthenticated": "Not authenticated",
       "notLinkedToAccount": "Your profile is not linked to an account.",
-      "toastTagsSkippedMore": " (+{count} more)"
+      "toastTagsSkippedMore": " (+{count} more)",
+      "updateExisting": "Update contacts that already exist",
+      "updateExistingHint": "Matched by number. Empty cells erase nothing; tags are added.",
+      "resultUpdated": "{count} updated",
+      "toastUpdated": "{count, plural, =1 {# contact updated} other {# contacts updated}}"
     },
     "customFields": {
       "title": "Custom fields",
@@ -1104,6 +1112,7 @@
         "noCustomFields": "No custom fields",
         "unmappedWarning": "Map every placeholder before continuing — still missing <mono>{keys}</mono>. Otherwise those placeholders will ship to Meta as empty strings.",
         "fieldMap": {
+          "first_name": "First name",
           "name": "Name",
           "phone": "Phone",
           "email": "Email",
@@ -1133,7 +1142,6 @@
         "progressDesc": "Processing {current} of {total} recipients...",
         "toastFailedPreview": "Failed to load preview data",
         "estimatedReach": "Estimated Reach",
-        "evolutionQueueNotice": "This number is connected by QR code. To avoid a ban, messages go out one at a time with a random pause and a daily limit. Estimated time: about {minutes} min. You can close this page.",
         "language": "Language",
         "confirmTitle": "Confirm Broadcast",
         "confirmDesc": "You are about to send this broadcast to <b>{count, number}</b> {count, plural, =1 {contact} other {contacts}} using the <b>{template}</b> template. This action cannot be undone."
@@ -2732,7 +2740,7 @@
       "needsContactAndTag": "{step} needs contact + tag_id",
       "needsPipelineStage": "create_deal needs pipeline + stage",
       "needsUrl": "send_webhook needs url",
-      "supersededByNewerRun": "superseded: the same contact started this automation again before the wait ended",
+      "supersededByNewerRun": "superseded by a newer run of this automation for the same contact",
       "pausedWhileWaitingForReply": "automation paused while waiting for reply",
       "noReplyWithin24h": "no reply within 24h",
       "parkForReplyFailed": "could not park for reply: {message}",
@@ -2740,7 +2748,6 @@
       "stepRemovedWhileWaiting": "the step this run was waiting at was removed or moved out of its branch",
       "stepCycle": "automation steps form a loop",
       "scheduleWaitFailed": "could not schedule the wait: {message}",
-      "supersededByNewerRun": "superseded by a newer run of this automation for the same contact",
       "destinationNotAllowed": "send_webhook: destination not allowed",
       "webhookStatus": "webhook returned {status}",
       "conversationNotInAccount": "conversation does not belong to this account",
