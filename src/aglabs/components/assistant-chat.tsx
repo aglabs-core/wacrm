@@ -185,8 +185,8 @@ export function AssistantChat({
           {ready && messages.length === 0 && variant === "panel" && (
             <div className="flex flex-col gap-3 py-4 text-sm text-muted-foreground">
               <p>
-                Oi! Posso tirar dúvidas do CRM, olhar seus números e preparar respostas, menus e automações. Mensagens e
-                automações só valem depois do seu clique.
+                Oi! Me diga o que precisa: eu crio campanhas, modelos, tags e automações, e olho seus números. Mensagens
+                só saem depois que você confirma.
               </p>
               {chips}
             </div>

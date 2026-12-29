@@ -75,7 +75,7 @@ export function SendTiming({
   return (
     <fieldset disabled={disabled} className="border-border bg-card/50 space-y-3 rounded-xl border p-4">
       <legend className="sr-only">Quando enviar</legend>
-      <p className="text-foreground text-sm font-medium">Quando enviar</p>
+      <p aria-hidden className="text-foreground text-sm font-medium">Quando enviar</p>
       <div className="flex flex-wrap gap-2">
         <button type="button" aria-pressed={!later} onClick={() => onChange(null)} className={option(!later)}>
           <Send className="size-4" /> Agora

@@ -214,14 +214,15 @@ export function Step4ScheduleSend({
             <DialogHeader>
               <DialogTitle className="text-popover-foreground">{isScheduling ? 'Agendar esta campanha?' : t('scheduleSend.confirmTitle')}</DialogTitle>
               <DialogDescription className="text-muted-foreground">
-                {t.rich('scheduleSend.confirmDesc', {
-                  count: estimatedReach,
-                  template: template.name,
-                  b: (chunks) => (
-                    <span className="font-medium text-popover-foreground">{chunks}</span>
-                  ),
-                })}
-                {isScheduling && scheduledAt !== null && ` O envio começa em ${whenText(scheduledAt)}.`}
+                {isScheduling && scheduledAt !== null
+                  ? `O modelo ${template.name} vai para ${estimatedReach} ${estimatedReach === 1 ? 'pessoa' : 'pessoas'} a partir de ${whenText(scheduledAt)}. Até lá, dá para cancelar.`
+                  : t.rich('scheduleSend.confirmDesc', {
+                      count: estimatedReach,
+                      template: template.name,
+                      b: (chunks) => (
+                        <span className="font-medium text-popover-foreground">{chunks}</span>
+                      ),
+                    })}
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
