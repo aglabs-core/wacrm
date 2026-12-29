@@ -445,6 +445,8 @@ export interface Broadcast {
   /** AG LABS: paced queue for WhatsApp by QR Code. */
   aglabs_queued?: boolean;
   aglabs_next_send_at?: string | null;
+  /** AG LABS: why the system paused a queued campaign; null when a person did. */
+  aglabs_pause_reason?: string | null;
   created_at: string;
 }
 

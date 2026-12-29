@@ -22,17 +22,30 @@ import { chunk } from '@/lib/supabase/paged-query';
 import {
   DAILY_LIMIT_RETRY_MS,
   DAY_MS,
+  FIRST_CONTACT_DAILY_LIMIT,
   PACING_COLUMNS,
   nextAllowedAt,
   nextDelayMs,
   pacingFromConfig,
 } from './pacing';
 import { EvolutionApiError } from './client';
+import { evolutionSendComposing } from './send';
 
 export * from './pacing';
 
-/** WhatsApp offline: nobody is marked as failed, the queue tries again later. */
+/** A send that finds WhatsApp offline marks nobody as failed and tries again;
+ * once the account is disconnected, the campaign stops until someone resumes. */
 const OFFLINE_RETRY_MS = 5 * 60 * 1000;
+/** A tick also takes what is due soon and waits for the exact moment, so the
+ * pauses are really random instead of rounded to the cron's minute. */
+const LOOK_AHEAD_MS = 40_000;
+/** This many unexpected failures stop the campaign. */
+const MAX_FAILURES = 3;
+const NO_WHATSAPP = 'Este número não tem WhatsApp';
+export const OPTED_OUT = 'Pediu para não receber campanhas';
+/** Same name as in migration 9051. */
+const OPT_OUT_TAG = 'não enviar campanhas';
+const OPT_OUT_FOOTER = 'Se não quiser receber estas mensagens, responda SAIR.';
 
 /**
  * Hand a broadcast to the queue instead of sending it now. Called from
@@ -56,6 +69,7 @@ export async function queueEvolutionBroadcast(
     .update({
       status: 'sending',
       aglabs_queued: true,
+      aglabs_pause_reason: null,
       aglabs_next_send_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     })
@@ -109,10 +123,10 @@ export async function runEvolutionBroadcastQueue(
 
   const { data: due, error } = await db
     .from('broadcasts')
-    .select('id, account_id, aglabs_header_media_url')
+    .select('id, account_id, aglabs_header_media_url, aglabs_next_send_at')
     .eq('aglabs_queued', true)
     .eq('status', 'sending')
-    .or(`aglabs_next_send_at.is.null,aglabs_next_send_at.lte.${nowIso}`)
+    .or(`aglabs_next_send_at.is.null,aglabs_next_send_at.lte.${new Date(deps.now() + LOOK_AHEAD_MS).toISOString()}`)
     .order('created_at', { ascending: true })
     .limit(100);
   if (error) throw new Error(error.message);
@@ -138,6 +152,7 @@ interface DueBroadcast {
   id: string;
   account_id: string;
   aglabs_header_media_url: string | null;
+  aglabs_next_send_at?: string | null;
 }
 
 async function setNextSendAt(db: SupabaseClient, id: string, at: number): Promise<void> {
@@ -153,13 +168,74 @@ async function isPaused(db: SupabaseClient, id: string): Promise<boolean> {
   return data?.aglabs_queued === false;
 }
 
-async function sentInLastDay(db: SupabaseClient, accountId: string, now: number): Promise<number> {
+/** Out of the queue until a person presses Retomar. */
+async function stopCampaign(db: SupabaseClient, id: string, reason: 'disconnected' | 'failures'): Promise<void> {
+  const { error } = await db
+    .from('broadcasts')
+    .update({ aglabs_queued: false, aglabs_pause_reason: reason, aglabs_next_send_at: new Date().toISOString() })
+    .eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+type One<T> = T | T[] | null;
+const list = <T>(v: One<T> | undefined): T[] => (Array.isArray(v) ? v : v ? [v] : []);
+type ContactFacts = {
+  conversations?: One<{ last_inbound_at: string | null }>;
+  contact_tags?: One<{ tags: One<{ name: string }> }>;
+};
+const hasWritten = (c: One<ContactFacts>) =>
+  list(c).some((x) => list(x.conversations).some((v) => v.last_inbound_at !== null));
+
+/** Campaign messages of the last 24h, and how many went to who never wrote. */
+async function sentInLastDay(db: SupabaseClient, accountId: string, now: number): Promise<{ total: number; first: number }> {
+  const { data, error } = await db
+    .from('broadcast_recipients')
+    .select('id, broadcasts!inner(account_id), contact:contacts(conversations(last_inbound_at))')
+    .eq('broadcasts.account_id', accountId)
+    .gte('sent_at', new Date(now - DAY_MS).toISOString())
+    .limit(1000);
+  // Unknown is not zero: without the count nothing goes out.
+  if (error) throw new Error(error.message);
+  const rows = (data ?? []) as unknown as { contact: One<ContactFacts> }[];
+  return { total: rows.length, first: rows.filter((r) => !hasWritten(r.contact)).length };
+}
+
+type Planned = BroadcastPlan['planned'][number];
+
+/** Who already talks to the company goes first; who asked to stop goes out. */
+async function sortAudience(db: SupabaseClient, planned: Planned[]): Promise<{ known: Planned[]; first: Planned[] }> {
+  const facts = new Map<string, One<ContactFacts>>();
+  for (const ids of chunk(planned.map((p) => p.recipientRowId))) {
+    const { data, error } = await db
+      .from('broadcast_recipients')
+      .select('id, contact:contacts(conversations(last_inbound_at), contact_tags(tags(name)))')
+      .in('id', ids);
+    if (error) throw new Error(error.message);
+    for (const r of (data ?? []) as unknown as { id: string; contact: One<ContactFacts> }[]) facts.set(r.id, r.contact);
+  }
+  const out: { known: Planned[]; first: Planned[] } = { known: [], first: [] };
+  const optedOut: string[] = [];
+  for (const p of planned) {
+    const contact = facts.get(p.recipientRowId) ?? null;
+    const tags = list(contact).flatMap((c) => list(c.contact_tags)).flatMap((t) => list(t.tags));
+    if (tags.some((t) => t.name.trim().toLowerCase() === OPT_OUT_TAG)) optedOut.push(p.recipientRowId);
+    else (hasWritten(contact) ? out.known : out.first).push(p);
+  }
+  for (const ids of chunk(optedOut)) {
+    const { error } = await db.from('broadcast_recipients').update({ status: 'failed', error_message: OPTED_OUT }).in('id', ids);
+    if (error) throw new Error(error.message);
+  }
+  return out;
+}
+
+async function tooManyFailures(db: SupabaseClient, id: string): Promise<boolean> {
   const { count } = await db
     .from('broadcast_recipients')
-    .select('id, broadcasts!inner(account_id)', { count: 'exact', head: true })
-    .eq('broadcasts.account_id', accountId)
-    .gte('sent_at', new Date(now - DAY_MS).toISOString());
-  return count ?? 0;
+    .select('id', { count: 'exact', head: true })
+    .eq('broadcast_id', id)
+    .eq('status', 'failed')
+    .not('error_message', 'in', `("${NO_WHATSAPP}","${OPTED_OUT}","No valid phone number on contact")`);
+  return (count ?? 0) >= MAX_FAILURES;
 }
 
 async function runOne(
@@ -184,7 +260,7 @@ async function runOne(
       return out;
     }
     if (config && (config as { status?: string }).status === 'disconnected') {
-      await setNextSendAt(db, b.id, deps.now() + OFFLINE_RETRY_MS);
+      await stopCampaign(db, b.id, 'disconnected');
       return out;
     }
 
@@ -202,28 +278,45 @@ async function runOne(
       plan = { ...plan, templateRow: { ...plan.templateRow, header_media_url: b.aglabs_header_media_url } };
     }
 
-    let used = await sentInLastDay(db, b.account_id, deps.now());
+    const body = plan.templateRow?.body_text ?? '';
+    const footer = plan.templateRow?.footer_text ?? '';
+    if (plan.templateRow && !/\bsair\b/i.test(`${body} ${footer}`)) {
+      plan = { ...plan, templateRow: { ...plan.templateRow, footer_text: [footer, OPT_OUT_FOOTER].filter(Boolean).join('\n') } };
+    }
 
-    for (let i = 0; i < plan.planned.length; i++) {
-      if (i > 0 && (await isPaused(db, b.id))) break;
-      if (used >= pacing.dailyLimit) {
+    const today = await sentInLastDay(db, b.account_id, deps.now());
+    const audience = await sortAudience(db, plan.planned);
+    const planned = [...audience.known, ...audience.first];
+
+    const due = b.aglabs_next_send_at ? Date.parse(b.aglabs_next_send_at) : 0;
+    if (due > deps.now()) await deps.sleep(due - deps.now());
+
+    for (let i = 0; i < planned.length; i++) {
+      const isFirst = i >= audience.known.length;
+      if (await isPaused(db, b.id)) break;
+      if (today.total >= pacing.dailyLimit || (isFirst && today.first >= FIRST_CONTACT_DAILY_LIMIT)) {
         out.limited = true;
         await setNextSendAt(db, b.id, deps.now() + DAILY_LIMIT_RETRY_MS);
         break;
       }
-      const outcome = await sendOne(db, plan, plan.planned[i], deps);
+      const outcome = await sendOne(db, plan, planned[i], deps);
       if (outcome === 'sent') {
         out.sent += 1;
-        used += 1;
+        today.total += 1;
+        if (isFirst) today.first += 1;
       } else if (outcome === 'failed') {
         out.failed += 1;
+        if (await tooManyFailures(db, b.id)) {
+          await stopCampaign(db, b.id, 'failures');
+          break;
+        }
       } else {
         await setNextSendAt(db, b.id, deps.now() + OFFLINE_RETRY_MS);
         break;
       }
 
-      const next = nextAllowedAt(deps.now() + nextDelayMs(pacing, deps.random), pacing);
-      if (i === plan.planned.length - 1) break;
+      const next = nextAllowedAt(deps.now() + nextDelayMs(pacing, deps.random, today.total), pacing);
+      if (i === planned.length - 1) break;
       if (next > deadline) {
         await setNextSendAt(db, b.id, next);
         break;
@@ -264,6 +357,15 @@ async function sendOne(
 ): Promise<'sent' | 'failed' | 'offline'> {
   let messageId: string | null = null;
   let lastError: string | null = null;
+  // "digitando…" for a few seconds, as when the team writes by hand.
+  const typingMs = Math.round(3000 + deps.random() * 5000);
+  await evolutionSendComposing({
+    phoneNumberId: plan.phoneNumberId,
+    accessToken: plan.accessToken,
+    to: recipient.phone,
+    delayMs: typingMs,
+  }).catch(() => undefined);
+  await deps.sleep(typingMs);
   for (const variant of phoneVariants(recipient.phone)) {
     try {
       const r = await sendTemplateMessage({
@@ -282,6 +384,7 @@ async function sendOne(
     } catch (e) {
       if (isOffline(e)) return 'offline';
       lastError = e instanceof Error ? e.message : 'Unknown error';
+      if (/"exists":\s*false/.test(lastError)) lastError = NO_WHATSAPP;
       if (!isRecipientNotAllowedError(lastError)) break;
     }
   }

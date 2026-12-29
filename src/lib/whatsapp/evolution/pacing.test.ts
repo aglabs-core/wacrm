@@ -29,9 +29,15 @@ describe('broadcast pacing', () => {
     expect(nextDelayMs(p, () => 0.5)).toBe(14000);
   });
 
-  it('estimates the queue time from the average pause', () => {
+  it('takes a longer break every ten messages', () => {
+    expect(nextDelayMs(DEFAULT_PACING, () => 0, 10)).toBe(600_000);
+    expect(nextDelayMs(DEFAULT_PACING, () => 1, 20)).toBe(1_200_000);
+    expect(nextDelayMs(DEFAULT_PACING, () => 0, 11)).toBe(45_000);
+  });
+
+  it('estimates the queue time from the average pause and breaks', () => {
     expect(estimateQueueMinutes(1)).toBe(0);
-    expect(estimateQueueMinutes(500)).toBe(117);
+    expect(estimateQueueMinutes(41)).toBe(125);
   });
 });
 
@@ -68,7 +74,7 @@ describe('sending hours', () => {
 
   it('counts the hours of the day in the estimate', () => {
     expect(etaText(1, DEFAULT_PACING)).toBe('cerca de 1 minuto');
-    expect(etaText(626, DEFAULT_PACING)).toBe('até 200 por dia: cerca de 4 dias');
+    expect(etaText(626, DEFAULT_PACING)).toBe('até 40 por dia: cerca de 16 dias');
     expect(etaText(5000, { ...DEFAULT_PACING, dailyLimit: 5000 })).toContain('dias');
   });
 });

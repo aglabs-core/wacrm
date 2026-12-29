@@ -85,14 +85,14 @@ Para trocar de número, clique em **Desconectar** e conecte de novo. Para usar a
 - **Mensagens enviadas pelo celular** aparecem na conversa como mensagem do atendente, sem duplicar o que o CRM enviou. Elas não disparam IA, fluxos nem automações, e pausam o fluxo em andamento com aquele contato.
 - **Modelos:** ficam prontos assim que são salvos. Ao enviar, o app preenche as variáveis e manda como mensagem comum (mídia do cabeçalho vai como anexo com legenda; botões viram menu numerado).
 - **Fluxos com botões ou listas:** saem como menu numerado. O cliente responde com o número ou com o nome da opção, e o fluxo segue como se tivesse tocado no botão.
-- **Disparos:** vão para uma fila no servidor. Sai uma mensagem por vez, com pausa aleatória e limite diário. Pode fechar a página. Só sai no horário de envio (Brasília) e pode ser agendado. Com o WhatsApp desconectado, a fila espera sem marcar falha. Ajuste em **Configurações → WhatsApp → Ritmo de envio** (padrão: 8 a 20 s, 200 por dia, das 8h às 20h).
+- **Disparos:** vão para uma fila no servidor. Sai uma mensagem por vez, com pausa aleatória e limite diário. Pode fechar a página. Só sai no horário de envio (Brasília) e pode ser agendado. Se o WhatsApp desconectar, ou se 3 mensagens falharem, a campanha para e só volta quando alguém usar **Retomar**. Quem já conversa recebe primeiro; para quem nunca escreveu, no máximo 10 por dia. Há uma pausa de 10 a 20 min a cada 10 mensagens e toda mensagem ensina a responder SAIR, que marca o contato com a tag **Não enviar campanhas**. Ajuste em **Configurações → WhatsApp → Ritmo de envio** (padrão: 45 a 150 s, 40 por dia, das 8h às 20h; teto de 100 por dia).
 - **Agente de IA e automações:** funcionam igual à Meta.
 - **Não existem** na Evolution e somem da tela: aprovação de modelos, sincronização com a Meta, qualidade e limite do número, aviso de janela de 24h.
 
 ## 7. Boas práticas contra bloqueio
 
 - Mande disparos só para quem conhece a empresa e espera a mensagem.
-- Comece com limite baixo em número novo (50 a 100 por dia) e aumente aos poucos.
+- O WhatsApp proíbe envio em massa fora da API oficial: ritmo lento reduz o risco, não elimina. Para listas grandes, use a API oficial.
 - Mantenha a pausa mínima acima de 8 s.
 - Personalize as mensagens com o nome do contato e ofereça como sair da lista.
 - Deixe o celular com internet de vez em quando para a conexão continuar ativa.
