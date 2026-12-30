@@ -285,12 +285,25 @@ export async function applyEvolutionConnectionState(
 ): Promise<void> {
   if (state === 'connecting') return;
   const open = state === 'open';
-  await db
+  const { data } = await db
     .from('whatsapp_config')
     .update({
       status: open ? 'connected' : 'disconnected',
       connected_at: open ? new Date().toISOString() : null,
     })
     .eq('provider', 'evolution')
-    .eq('evolution_instance', instance);
+    .eq('evolution_instance', instance)
+    .select('account_id');
+  if (open) return;
+  // WhatsApp dropped the number, maybe over a campaign: reconnecting must not
+  // start sending again by itself. A person resumes it.
+  for (const { account_id } of (data ?? []) as { account_id: string }[]) {
+    const { error } = await db
+      .from('broadcasts')
+      .update({ status: 'sending', aglabs_queued: false, aglabs_pause_reason: 'disconnected' })
+      .eq('account_id', account_id)
+      .eq('aglabs_queued', true)
+      .in('status', ['sending', 'scheduled']);
+    if (error) console.error('[evolution] campaigns not paused:', error.message);
+  }
 }

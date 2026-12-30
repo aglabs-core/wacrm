@@ -19,7 +19,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
-import { PACING_COLUMNS } from '@/lib/whatsapp/evolution/pacing';
+import { PACING_COLUMNS, PACING_LIMITS } from '@/lib/whatsapp/evolution/pacing';
 
 const pt = {
   title: 'Ritmo de envio',
@@ -39,7 +39,7 @@ const pt = {
   save: 'Salvar',
   saved: 'Ritmo de envio salvo',
   invalid:
-    'Use pausa mínima de pelo menos 3 s, máxima entre a mínima e 600 s, limite diário entre 1 e 5000 e um horário de início antes do fim.',
+    'Use pausa mínima de pelo menos 30 s, máxima de até 600 s e ao menos 30 s maior que a mínima, limite de 1 a 100 por dia e um horário de início antes do fim.',
   failed: 'Não foi possível salvar. Tente de novo.',
 };
 const en: typeof pt = {
@@ -56,7 +56,7 @@ const en: typeof pt = {
   save: 'Save',
   saved: 'Sending pace saved',
   invalid:
-    'Use a minimum pause of at least 3 s, a maximum between the minimum and 600 s, a daily limit between 1 and 5000 and a start hour before the end.',
+    'Use a minimum pause of at least 30 s, a maximum up to 600 s and at least 30 s above the minimum, a limit of 1 to 100 per day and a start hour before the end.',
   failed: "Couldn't save. Try again.",
 };
 const copy = process.env.NEXT_PUBLIC_APP_LOCALE === 'pt' ? pt : en;
@@ -68,11 +68,11 @@ export function isValidPacing(p: Pacing): boolean {
     Number.isInteger(p.min) &&
     Number.isInteger(p.max) &&
     Number.isInteger(p.daily) &&
-    p.min >= 3 &&
-    p.max >= p.min &&
-    p.max <= 600 &&
+    p.min >= PACING_LIMITS.minDelayS &&
+    p.max >= p.min + PACING_LIMITS.minSpreadS &&
+    p.max <= PACING_LIMITS.maxDelayS &&
     p.daily >= 1 &&
-    p.daily <= 5000 &&
+    p.daily <= PACING_LIMITS.dailyLimit &&
     Number.isInteger(p.start) &&
     Number.isInteger(p.end) &&
     p.start >= 0 &&
@@ -98,9 +98,9 @@ export function BroadcastPacing() {
         if (cancelled || !data) return;
         const row = data as unknown as Record<string, number>;
         setForm({
-          min: String(row.aglabs_broadcast_min_delay_s ?? 8),
-          max: String(row.aglabs_broadcast_max_delay_s ?? 20),
-          daily: String(row.aglabs_broadcast_daily_limit ?? 200),
+          min: String(row.aglabs_broadcast_min_delay_s ?? 45),
+          max: String(row.aglabs_broadcast_max_delay_s ?? 150),
+          daily: String(row.aglabs_broadcast_daily_limit ?? 40),
           start: String(row.aglabs_broadcast_start_hour ?? 8),
           end: String(row.aglabs_broadcast_end_hour ?? 20),
         });
@@ -158,7 +158,7 @@ export function BroadcastPacing() {
         id={`pacing-${key}`}
         type="number"
         inputMode="numeric"
-        min={key === 'start' ? 0 : key === 'daily' || key === 'end' ? 1 : 3}
+        min={key === 'start' ? 0 : key === 'daily' || key === 'end' ? 1 : 30}
         max={max}
         value={form[key]}
         onChange={(e) => setForm({ ...form, [key]: e.target.value })}
@@ -179,7 +179,7 @@ export function BroadcastPacing() {
         <div className="grid grid-cols-3 gap-2">
           {field('min', copy.minDelay, 600)}
           {field('max', copy.maxDelay, 600)}
-          {field('daily', copy.dailyLimit, 5000)}
+          {field('daily', copy.dailyLimit, 100)}
           {field('start', copy.startHour, 23)}
           {field('end', copy.endHour, 24)}
         </div>
