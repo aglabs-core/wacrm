@@ -1,31 +1,45 @@
-# Plugin do Tom CRM para o Hermes
+# Plugins do Tom CRM para o Hermes
 
-`tomcrm-agenda/` é o plugin que o perfil de atendimento do Hermes (Bia) usa
-para chamar as ferramentas do CRM. É um cliente fino do servidor MCP do CRM
-(`/api/aglabs/mcp`): regras, expediente, antecedência e o cliente da conversa
-ficam no CRM; o agente nunca recebe chave do Google nem acesso ao banco.
+Cada módulo do CRM tem um plugin que o perfil de atendimento do Hermes (Bia,
+Jasmim…) instala para chamar as ferramentas daquele módulo:
+
+| Plugin | Módulo | Toolset | Ferramentas |
+|---|---|---|---|
+| `tomcrm-agenda/` | Agenda | `tomcrm_agenda` | horários livres, marcar, remarcar, desmarcar, agendamentos do cliente |
+| `tomcrm-pedidos/` | Pedidos | `tomcrm_pedidos` | registrar o pedido confirmado (itens, entrega, data, pagamento), pedidos do cliente, pedir alteração para a equipe conferir |
+
+São clientes finos do servidor MCP do CRM (`/api/aglabs/mcp`): regras,
+expediente, o cliente da conversa e o aviso à equipe ficam no CRM; o agente
+nunca recebe chave do Google nem acesso ao banco. O CRM só serve as
+ferramentas dos módulos ligados na empresa.
 
 - Configuração no `.env` do perfil: `TOMCRM_MCP_URL` e `TOMCRM_MCP_KEY`
-  (chave emitida por `scripts/aglabs/attendant-connect.mjs --new-tools-key`).
-- No `config.yaml` do perfil: `plugins.enabled` inclui `tomcrm-agenda` e
-  `platform_toolsets.api_server: [tomcrm_agenda]`.
+  (chave emitida por `scripts/aglabs/attendant-connect.mjs --new-tools-key`),
+  a mesma para todos os plugins.
+- No `config.yaml` do perfil: `plugins.enabled` inclui o plugin de cada
+  módulo contratado e `platform_toolsets.api_server` os toolsets
+  correspondentes (ex.: `[tomcrm_agenda, tomcrm_pedidos]`).
 - `tools.json` e `plugin.yaml` precisam listar as mesmas ferramentas que o CRM
   serve; o teste `src/aglabs/attendant/hermes-plugin.test.ts` falha quando
   divergem.
+- Falhas de rede não viram "indisponível" de primeira: a chamada é repetida
+  até 3 vezes quando o pedido nem saiu da máquina (DNS, conexão recusada) e,
+  nas ferramentas só de leitura, também em timeout e erro 5xx. Ferramentas que
+  gravam (marcar, registrar pedido…) não repetem depois que a chamada pode ter
+  chegado ao CRM, para não duplicar. Cada falha fica no log do perfil.
+- Testes: `python3 -m unittest discover -s integrations/hermes/<plugin>`.
 
-- Falhas de rede não viram "Agenda indisponível" de primeira: a chamada é
-  repetida até 3 vezes quando o pedido nem saiu da máquina (DNS, conexão
-  recusada) e, nas ferramentas que só leem ou repetem o mesmo status (confirmar, chegou), também em timeout e erro 5xx.
-  Marcar, remarcar e desmarcar não repetem depois que o pedido pode ter chegado
-  ao CRM, para não duplicar. Cada falha fica no log do perfil
-  (`tomcrm_agenda ... attempt n/3 failed`).
+Instalação: copiar a pasta do plugin para `profiles/<perfil>/plugins/` e
+reiniciar o gateway do perfil. Um módulo novo ganha o próprio plugin, no
+mesmo formato (docs/aglabs/MODULOS.md).
+
+- Na agenda, ferramentas que só leem ou repetem o mesmo status (confirmar,
+  chegou) também repetem em timeout e erro 5xx. Marcar, remarcar e desmarcar
+  não repetem depois que o pedido pode ter chegado ao CRM. Cada falha fica no
+  log do perfil (`tomcrm_agenda ... attempt n/3 failed`).
 - Datas sem agenda: `instrucoes/agenda-bloqueios.json` no perfil tira esses dias
   dos horários livres e recusa marcar neles. Sem o arquivo, nada muda.
 - Testes do plugin: `python3 -m unittest discover -s integrations/hermes/tomcrm-agenda`.
-
-Instalação: copiar a pasta para `profiles/<perfil>/plugins/` e reiniciar o
-gateway do perfil. Um módulo novo (ex.: Pedidos) entra aqui com as
-ferramentas dele e o mesmo processo (docs/aglabs/MODULOS.md).
 
 ## Assistente da equipe (`tomcrm-equipe/`)
 

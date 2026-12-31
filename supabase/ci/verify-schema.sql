@@ -200,6 +200,17 @@ BEGIN
      OR has_table_privilege('anon', 'public.aglabs_order_snapshots', 'SELECT') THEN
     RAISE EXCEPTION 'orders must be RLS protected and read-only to the app';
   END IF;
+  -- AG LABS 9040: change requests and order history, server-written only.
+  IF NOT EXISTS (SELECT 1 FROM pg_class
+                 WHERE oid = to_regclass('public.aglabs_order_changes') AND relrowsecurity)
+     OR NOT EXISTS (SELECT 1 FROM pg_class
+                 WHERE oid = to_regclass('public.aglabs_order_events') AND relrowsecurity)
+     OR has_table_privilege('authenticated', 'public.aglabs_order_changes', 'INSERT, UPDATE, DELETE')
+     OR has_table_privilege('authenticated', 'public.aglabs_order_events', 'INSERT, UPDATE, DELETE')
+     OR has_function_privilege('authenticated', 'public.aglabs_order_decide_change(uuid,uuid,boolean,uuid)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.aglabs_order_request_change(uuid,uuid,text,jsonb,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'order changes and events must be RLS protected and written only by the server';
+  END IF;
 
   IF to_regprocedure('public.leave_account()') IS NULL THEN
     RAISE EXCEPTION 'public.leave_account() is missing — migration 061 did not apply';

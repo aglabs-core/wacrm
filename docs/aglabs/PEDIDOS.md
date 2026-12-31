@@ -2,13 +2,51 @@
 
 ## O que este módulo entrega
 
-Fila de pedidos, filtro por etapa, histórico de hoje, detalhe e navegação pedido ↔ conversa. O painel acompanha o tema do CRM; os stickers amarelo e verde indicam que a equipe foi chamada ou está atendendo. Ao abrir o aviso, o operador vai à conversa e o CRM marca o aviso como lido, sem registrar tomada de atendimento.
+Fila de pedidos por etapa, histórico de hoje, detalhe e navegação pedido ↔ conversa, no tema do CRM.
 
-O módulo não edita a fonte de pedidos, não assume nem retoma a IA, não envia mensagens e não cadastra números de WhatsApp. O Tom consulta a mesma projeção, sem enviar pedidos ao provedor de IA e sem criar ações. Exemplos: `/pedidos`, `Quais pedidos estão em produção?`, `/pedido ABC-123`, `Histórico de pedidos de hoje` e `Pedidos desta conversa`. Esta última exige uma conversa aberta no CRM.
+Os pedidos têm duas origens, que não se misturam (migração 9038, coluna `origin`):
 
-As consultas de contagem do Tom verificam o total de registros no banco. Se a
-resposta estiver limitada, o Tom informa que a consulta está incompleta e não
-apresenta a soma da amostra como total do período.
+| Origem | Quem grava | No painel |
+|---|---|---|
+| **Tom CRM** (`crm`, padrão para clientes novos) | A equipe, em **Novo pedido**, e o atendente da AG LABS pela ferramenta `pedidos_registrar`. Referências `P-0001`, `P-0002`… por empresa. | Editar, mudar de etapa e **Avançar** para a etapa seguinte (Novo → Em produção → Pronto → Saiu para entrega → Concluído; retirada pula Saiu para entrega). |
+| **Sistema externo** (`external`) | Um conector interno, pelas RPCs de projeção (contrato abaixo). | Consulta apenas. |
+
+- Pedido registrado pelo atendente entra como **Novo**, marcado "Registrado pelo atendimento com IA", e avisa a equipe no sino (aviso `order_created`).
+- O atendente também consulta a etapa dos pedidos do cliente da conversa (`pedidos_do_cliente`). Ele não muda etapa nem cancela: isso fica com a equipe.
+
+### Dados do pedido (migração 9040)
+
+Genérico para qualquer comércio (padaria, restaurante, floricultura, loja, serviços):
+
+- **Itens**: quantidade, descrição, valor unitário (opcional) e observação do item. Com todos os itens com preço, o total é a soma mais a taxa de entrega; senão, a equipe ou o agente informa o total.
+- **Entrega ou retirada**, com **data** e **horário** (texto livre: "14:00", "manhã", "14h às 16h"), **endereço** e **taxa** na entrega.
+- **Pagamento**: Pix, cartão, dinheiro ou outro, e se já foi pago. É informação opcional, não é etapa e não bloqueia o fluxo; integração de pagamento depende do agente contratado.
+- **Observações** e **motivo do cancelamento**.
+- **Histórico** (`aglabs_order_events`): criado, cada etapa, edições e alterações, com quem fez.
+
+### Fila
+
+- O card inteiro abre o pedido; embaixo ficam só a ação da etapa e a impressão. Cards da mesma altura, nome e resumo cortados com reticências.
+- **Uma cor por etapa**, a mesma na faixa do card, no selo e no botão: Novo violeta, Em produção laranja, Pronto verde, Saiu para entrega ciano, Concluído cinza, Cancelado vermelho. Alteração pendente é âmbar e vem antes da etapa. Testadas nos temas claro e escuro.
+- O botão diz o que fazer: Aceitar pedido (já manda para produção), Marcar como pronto, Saiu para entrega / Confirmar retirada, Confirmar entrega. Mudar a etapa nunca reescreve os outros dados.
+- Pedidos agendados para depois de hoje vão para o fim da fila. Busca por nome ou número (`p12` = `P-0012`) em todas as etapas.
+
+### Alteração pedida pelo cliente
+
+1. O cliente pede ao atendente para mudar um pedido aberto. O agente usa `pedidos_solicitar_alteracao` com a descrição e, quando houver, os novos dados (entrega ou retirada, data, horário, endereço, observações). Mudanças de itens ficam só na descrição.
+2. A equipe recebe o aviso `order_change_requested`; o card fica âmbar com **Conferir alteração**.
+3. No pedido, a equipe vê o que muda (antes → depois) e decide:
+   - **Aprovar alteração**: os novos dados entram no pedido.
+   - **Não aprovar**: o agente pausa na conversa, ela fica com quem decidiu, e a pessoa combina outra opção com o cliente. A retomada automática das Transferências devolve a conversa ao agente depois.
+4. Uma alteração pendente por pedido; um novo pedido de alteração substitui o anterior. Pedido concluído ou cancelado não aceita alteração (o agente passa para a equipe).
+
+### Folha do pedido
+
+`/imprimir/pedido/<id>`, pelo ícone de impressora no card e no pedido. A4 (com comprovante de recebimento para assinatura) ou cupom de 80 mm para impressora térmica. Sempre em tema claro. Alteração pendente aparece em destaque para não produzir o pedido antigo.
+- Duas pessoas editando o mesmo pedido: a segunda recebe "alterado por outra pessoa, recarregue" (revisão do pedido).
+- Os stickers amarelo e verde (equipe chamada / atendendo) vêm da projeção externa. Para pedidos do Tom CRM, a transferência é a do atendimento (sino e botão Assumir/Retomar da conversa).
+
+O Tom consulta os pedidos sem enviá-los ao provedor de IA e sem criar ações. Exemplos: `Quantos pedidos tivemos hoje?`, `Pedidos desta semana`, `O pedido da Aline é para entrega?`, `Quais pedidos estão em produção?`, `/pedido P-0001` e `Pedidos desta conversa` (com uma conversa aberta). Na resposta entram a etapa, a data combinada e se há alteração para conferir. As contagens verificam o total de registros no banco; se a resposta estiver limitada, o Tom avisa que a consulta está incompleta.
 
 ## Habilitar e desabilitar
 
@@ -27,9 +65,9 @@ DELETE FROM public.aglabs_account_modules
 WHERE account_id = '<uuid-da-empresa>'::uuid AND module_key = 'orders';
 ```
 
-## Contrato para a próxima integração
+## Contrato de um sistema externo
 
-O CRM guarda uma projeção, não o sistema oficial de pedidos. **Não há webhook público de ingestão**. O próximo conector deve autenticar a fonte usando credencial própria, com empresa e canal fixados na configuração do lado servidor, sem dar a serviço externo a chave global do Supabase. O componente interno é que chama as RPCs de ingestão. Nunca confiar em `account_id`, destinatário ou conversa informados por um chamador público.
+Só para empresas que já têm um sistema de pedidos próprio. Nesse caso o CRM guarda uma projeção, não o sistema oficial de pedidos, e os pedidos importados não podem ser alterados no painel. **Não há webhook público de ingestão**. O próximo conector deve autenticar a fonte usando credencial própria, com empresa e canal fixados na configuração do lado servidor, sem dar a serviço externo a chave global do Supabase. O componente interno é que chama as RPCs de ingestão. Nunca confiar em `account_id`, destinatário ou conversa informados por um chamador público.
 
 | RPC interna | Identidade / ordenação | Comportamento |
 | --- | --- | --- |

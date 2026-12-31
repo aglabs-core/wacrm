@@ -9,6 +9,11 @@ const team = vi.hoisted(() => ({
   teamSendThroughAttendant: vi.fn(async () => 'enviada'),
 }));
 const modules = vi.hoisted(() => ({ list: ['agenda'] as string[] }));
+const orders = vi.hoisted(() => ({
+  registerOrder: vi.fn(async () => 'pedido registrado'),
+  customerOrders: vi.fn(async () => 'pedidos do cliente'),
+  requestChange: vi.fn(async () => 'alteracao solicitada'),
+}));
 
 vi.mock('next/server', async (orig) => ({
   ...(await orig<typeof import('next/server')>()),
@@ -30,6 +35,7 @@ vi.mock('@/aglabs/attendant/config', () => ({
   })),
 }));
 vi.mock('@/aglabs/team/tools', () => team);
+vi.mock('@/aglabs/attendant/orders-tools', () => orders);
 vi.mock('@/aglabs/attendant/agenda-tools', async (orig) => ({
   ...(await orig<typeof import('@/aglabs/attendant/agenda-tools')>()),
   listFreeSlots: vi.fn(async () => 'livres do cliente'),
@@ -69,6 +75,32 @@ describe('/api/aglabs/mcp scopes', () => {
     );
     expect((await res.json()).error.message).toMatch(/Unknown tool/);
     expect(team.teamSendThroughAttendant).not.toHaveBeenCalled();
+  });
+
+  it('keeps enabled Pedidos tools exclusive to the customer attendant', async () => {
+    modules.list = ['agenda', 'orders'];
+    key.scopes = ['aglabs:attendant'];
+    const attendantTools = await names();
+    expect(attendantTools).toContain('pedidos_registrar');
+    expect(attendantTools.some((name) => name.startsWith('equipe_'))).toBe(false);
+    const allowed = await POST(rpc('tools/call', { name: 'pedidos_registrar' }));
+    expect((await allowed.json()).result.content[0].text).toBe('pedido registrado');
+
+    key.scopes = ['aglabs:team'];
+    const teamTools = await names();
+    expect(teamTools).toContain('equipe_pacientes');
+    expect(teamTools.some((name) => name.startsWith('pedidos_'))).toBe(false);
+    const denied = await POST(rpc('tools/call', { name: 'pedidos_registrar' }));
+    expect((await denied.json()).error.message).toMatch(/Unknown tool/);
+    expect(orders.registerOrder).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not expose Pedidos when the module is disabled', async () => {
+    key.scopes = ['aglabs:attendant'];
+    expect((await names()).some((name) => name.startsWith('pedidos_'))).toBe(false);
+    const denied = await POST(rpc('tools/call', { name: 'pedidos_registrar' }));
+    expect((await denied.json()).error.message).toMatch(/Unknown tool/);
+    expect(orders.registerOrder).not.toHaveBeenCalled();
   });
 
   it('gives the team assistant the team tools and never the customer ones', async () => {

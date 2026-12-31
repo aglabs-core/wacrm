@@ -6,11 +6,12 @@ export const ORDER_UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{
 
 export const ORDER_STATUSES = {
   recebido: "Novo",
-  pagamento_pendente: "Pagamento pendente",
-  confirmado: "Aceito",
+  // Legacy values remain readable for existing orders and external connectors.
+  pagamento_pendente: "Novo",
+  confirmado: "Em produção",
   em_producao: "Em produção",
   pronto: "Pronto",
-  saiu_para_entrega: "Em entrega",
+  saiu_para_entrega: "Saiu para entrega",
   concluido: "Concluído",
   cancelado: "Cancelado",
 } as const;
@@ -18,14 +19,15 @@ export type OrderStatus = keyof typeof ORDER_STATUSES;
 export const TERMINAL_STATUSES = ["concluido", "cancelado"] as const;
 export const QUEUE_STAGES = {
   novos: ["recebido", "pagamento_pendente"],
-  aceitos: ["confirmado"],
-  producao: ["em_producao"],
-  entrega: ["pronto", "saiu_para_entrega"],
+  producao: ["em_producao", "confirmado"],
+  prontos: ["pronto"],
+  entrega: ["saiu_para_entrega"],
 } as const satisfies Record<string, readonly OrderStatus[]>;
 export type QueueStage = keyof typeof QUEUE_STAGES;
 export const ACTIVE_STATUSES = Object.values(QUEUE_STAGES).flat();
 
 export function asQueueStage(value: string | undefined): QueueStage | undefined {
+  if (value === "aceitos") return "producao"; // Existing links.
   return value && Object.hasOwn(QUEUE_STAGES, value) ? value as QueueStage : undefined;
 }
 
@@ -70,4 +72,56 @@ export function orderDate(value: string, locale = "pt-BR"): string {
 export function orderAmount(cents: number, currency: string, locale = "pt-BR"): string {
   return new Intl.NumberFormat(locale === "pt" ? "pt-BR" : locale, { style: "currency", currency,
     minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(cents / 100);
+}
+
+/** The usual next stage of an open order (the panel's "Avançar"), or null. */
+export function nextOrderStatus(status: OrderStatus, fulfillment: "delivery" | "pickup" | null): OrderStatus | null {
+  switch (status) {
+    case "recebido":
+    case "pagamento_pendente":
+      return "em_producao";
+    case "confirmado":
+    case "em_producao":
+      return "pronto";
+    case "pronto":
+      return fulfillment === "delivery" ? "saiu_para_entrega" : "concluido";
+    case "saiu_para_entrega":
+      return "concluido";
+    default:
+      return null;
+  }
+}
+
+/** Message keys (Orders.*) of each stage's name. */
+export const STATUS_LABEL_KEY = {
+  recebido: "received", pagamento_pendente: "received", confirmado: "production", em_producao: "production",
+  pronto: "ready", saiu_para_entrega: "inDelivery", concluido: "completed", cancelado: "cancelled",
+} as const satisfies Record<OrderStatus, string>;
+
+/** Message key (Orders.*) of the button that moves an order to its next stage. */
+export function nextActionKey(status: OrderStatus, fulfillment: "delivery" | "pickup" | null) {
+  switch (status) {
+    case "recebido":
+    case "pagamento_pendente":
+      return "actionAccept";
+    case "confirmado":
+    case "em_producao":
+      return "actionReady";
+    case "pronto":
+      return fulfillment === "delivery" ? "actionOut" : fulfillment === "pickup" ? "actionPickedUp" : "actionComplete";
+    case "saiu_para_entrega":
+      return "actionDelivered";
+    default:
+      return null;
+  }
+}
+
+/** "Hoje", "Amanhã" or "14/12", for the day an order is due (São Paulo). */
+export function dueDayLabel(isoDay: string, now = new Date()): "today" | "tomorrow" | string {
+  const today = now.toLocaleDateString("sv-SE", { timeZone: ORDER_TZ });
+  const next = new Date(`${today}T12:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  if (isoDay === today) return "today";
+  if (isoDay === next.toISOString().slice(0, 10)) return "tomorrow";
+  return `${isoDay.slice(8, 10)}/${isoDay.slice(5, 7)}`;
 }

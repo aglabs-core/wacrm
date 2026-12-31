@@ -2,12 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccountContext } from "@/lib/auth/account";
 import { canReadOrders } from "./access";
 import { answerOrderQuestion, parseOrderQuestion, periodRange } from "./tom";
-import { findOrder, listOrders, ordersOfCustomer, ordersPlacedBetween, type OrderSnapshot } from "./store";
+import { findOrder, listOrders, ordersOfCustomer, ordersPlacedBetween, type OrderCardRow } from "./store";
 
 vi.mock("./access", () => ({ canReadOrders: vi.fn() }));
 vi.mock("./store", () => ({ findOrder: vi.fn(), listOrders: vi.fn(), ordersOfCustomer: vi.fn(), ordersPlacedBetween: vi.fn() }));
 const ctx = { accountId: "company-a", role: "agent" } as AccountContext;
-const order = { reference: "SYN-123", status: "em_producao", customer_name: "not needed", summary: "not needed either" } as OrderSnapshot;
+const order = { reference: "SYN-123", status: "em_producao", customer_name: "not needed", summary: "not needed either", pending_change: false } as OrderCardRow;
 const conv = "01000000-0000-4000-8000-000000000001";
 beforeEach(() => {
   vi.resetAllMocks();
@@ -18,9 +18,11 @@ beforeEach(() => {
 
 describe("Tom reads Pedidos", () => {
   it.each([
-    ["Quais pedidos estão em preparação?", { kind: "list", status: "em_producao" }],
-    ["Pedidos em entrega", { kind: "list", status: "saiu_para_entrega" }],
-    ["pedidos prontos", { kind: "list", status: "pronto" }],
+    ["Quais pedidos estão em preparação?", { kind: "list", stage: "producao" }],
+    ["Pedidos em entrega", { kind: "list", stage: "entrega" }],
+    ["Pedidos aceitos", { kind: "list", stage: "producao" }],
+    ["Pedidos saíram para entrega", { kind: "list", stage: "entrega" }],
+    ["pedidos prontos", { kind: "list", stage: "prontos" }],
     ["Qual é o status do pedido #syn-123?", { kind: "reference", reference: "SYN-123" }],
     ["/pedido ABC", { kind: "reference", reference: "ABC" }],
     ["pedidos desta conversa", { kind: "conversation" }],
@@ -119,3 +121,18 @@ describe("Tom counts and finds Pedidos", () => {
   });
 });
 
+
+
+describe("Tom order totals with optional prices", () => {
+  it("labels the known subtotal instead of treating an unpriced order as zero", async () => {
+    vi.mocked(ordersPlacedBetween).mockResolvedValue({ ok: true, more: false, rows: [
+      { status: "recebido", fulfillment: "pickup", amount_cents: 10000, currency: "BRL" },
+      { status: "recebido", fulfillment: "pickup", amount_cents: null, currency: null },
+    ] });
+    const text = await answerOrderQuestion(ctx, { kind: "count", period: "today" }, null);
+    expect(text).toContain("2 pedidos hoje");
+    expect(text).toMatch(/Total com valor informado: R\$\s?100,00/);
+    expect(text).toContain("1 pedido sem valor informado");
+    expect(text).not.toContain("Total: R$");
+  });
+});
