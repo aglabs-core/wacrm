@@ -1,3 +1,4 @@
+import { APP_FORMAT_LOCALE } from "./i18n/format-locale";
 import { describe, expect, it } from "vitest";
 import {
   CURRENCIES,
@@ -7,14 +8,19 @@ import {
 } from "./currency";
 
 describe("formatCurrency", () => {
+  // The default locale follows the host when the app language is unset.
+  const integer = new Intl.NumberFormat(APP_FORMAT_LOCALE).format(1234);
+  const decimal = new Intl.NumberFormat(APP_FORMAT_LOCALE)
+    .formatToParts(1.5).find((part) => part.type === "decimal")!.value;
+
   it("formats whole amounts with no minor units", () => {
     // Use a non-breaking-space-tolerant check: Intl may insert NBSP.
     const out = formatCurrency(1234, "USD");
-    expect(out).toContain("1,234");
-    expect(out).not.toContain(".00");
+    expect(out).toContain(integer);
+    expect(out).not.toContain(decimal + "00");
   });
 
-  it("defaults to USD when no currency is given", () => {
+  it("uses the configured default when no currency is given", () => {
     expect(formatCurrency(10)).toBe(formatCurrency(10, DEFAULT_CURRENCY));
   });
 
@@ -30,13 +36,13 @@ describe("formatCurrency", () => {
     // Intl is lenient here — it uses the code as the symbol.
     const out = formatCurrency(1234, "ZZZ");
     expect(out).toContain("ZZZ");
-    expect(out).toContain("1,234");
+    expect(out).toContain(integer);
   });
 
   it("never throws on a structurally invalid code (no DB CHECK on deals.currency)", () => {
     for (const bad of ["United States", "US", "USDD", "12", "u$d"]) {
       expect(() => formatCurrency(1234, bad)).not.toThrow();
-      expect(formatCurrency(1234, bad)).toContain("1,234");
+      expect(formatCurrency(1234, bad)).toContain(integer);
     }
   });
 

@@ -80,6 +80,30 @@ describe('GET /auth/callback', () => {
     expect(console.warn).toHaveBeenCalled();
   });
 
+  it.each([
+    ['code=stale', 'link_invalid'],
+    ['error=access_denied&error_code=otp_expired', 'link_expired'],
+    ['', 'link_invalid'],
+  ])(
+    'keeps the team invitation when confirmation cannot sign in (%s)',
+    async (query, reason) => {
+      const invite = 'a'.repeat(43);
+      mocks.exchangeCodeForSession.mockResolvedValue({
+        error: { message: 'PKCE code verifier not found' },
+      });
+      const params = new URLSearchParams(query);
+      params.set('next', `/join/${invite}`);
+
+      const res = await GET(request(params.toString()));
+
+      expect(res.status).toBe(303);
+      expect(res.headers.get('location')).toBe(
+        `/login?error=${reason}&invite=${invite}`
+      );
+      expect(res.headers.get('cache-control')).toBe('no-store');
+    }
+  );
+
   it('reports a link Supabase already rejected as expired, without touching the client', async () => {
     const res = await GET(
       request(

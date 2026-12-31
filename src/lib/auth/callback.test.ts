@@ -138,6 +138,16 @@ describe('parseSupabaseError', () => {
 });
 
 describe('loginFailurePath', () => {
+  it('retains only a complete invitation and leaves ordinary login and reset alone', () => {
+    const invite = 'aZ_9-' + 'x'.repeat(38);
+    expect(loginFailurePath('link_invalid', `/join/${invite}`)).toBe(
+      `/login?error=link_invalid&invite=${invite}`
+    );
+    for (const next of ['/dashboard', '/reset-password', '/join/', '/join/short']) {
+      expect(loginFailurePath('link_expired', next)).toBe('/login?error=link_expired');
+    }
+  });
+
   it('points at /login with the reason the page can explain', () => {
     expect(loginFailurePath('link_expired')).toBe('/login?error=link_expired');
     expect(loginFailurePath('link_invalid')).toBe('/login?error=link_invalid');

@@ -89,10 +89,13 @@ The default flow is PKCE: the browser that *requested* the email holds
 a one-time code verifier in a cookie, and `/auth/callback` needs it to
 complete the exchange. Open the link on a different device or browser
 and the callback lands on `/login` with a message saying the link
-couldn't be used. Two things to know:
+couldn't be used.
 
 - **Email confirmation still succeeded.** Supabase verified the address
   before redirecting; the user can simply sign in.
+- **Team invitations can be resumed.** When sign-up started with a team
+  invitation, the login page can offer to continue that invitation. The user
+  still has to sign in and accept it. No invitation is accepted by the callback.
 - **Password reset must be finished in the same browser** it was
   requested from — or request a new link there.
 
